@@ -28,6 +28,7 @@ spec:
               valueFrom: { secretKeyRef: { name: db-credentials, key: KB_DATABASE_URL } }
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/ideagate, readOnly: true }
           startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5, failureThreshold: 36 }
           readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 3 }
           livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
@@ -38,3 +39,4 @@ spec:
                              capabilities: { drop: [ALL] } }
       volumes:
         - { name: tmp, emptyDir: {} }
+        - { name: config, configMap: { name: ideagate-config } }

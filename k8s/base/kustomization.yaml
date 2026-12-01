@@ -19,6 +19,7 @@ resources:
   - services/analyst.yaml
   - services/gateway.yaml
   - services/agentops.yaml
+  - services/ui.yaml
   - jobs/cronjobs.yaml
   - netpol/egress.yaml
   - netpol/ingress.yaml
@@ -28,6 +29,7 @@ configMapGenerator:
       - ../../config/sources.yaml
       - ../../config/models.yaml
       - ../../config/budgets.yaml
+      - ../../config/analyst.yaml
   - name: postgres-init
     files: [../../infra/postgres/init.sql]
   - name: endpoints                 # Service DNS names, never localhost (CLAUDE.md §1.19)

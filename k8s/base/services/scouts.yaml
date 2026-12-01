@@ -33,7 +33,7 @@ spec:
           livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
           resources:
             requests: { cpu: 25m, memory: 96Mi }
-            limits: { cpu: 500m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 192Mi }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
                              capabilities: { drop: [ALL] } }
       volumes:

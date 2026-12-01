@@ -49,8 +49,8 @@ spec:
           readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 3 }
           livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
           resources:
-            requests: { cpu: 100m, memory: 128Mi }
-            limits: { cpu: 1, memory: 384Mi }
+            requests: { cpu: 150m, memory: 128Mi }
+            limits: { cpu: 600m, memory: 256Mi }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
                              capabilities: { drop: [ALL] } }
       volumes:
