@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv*/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets: only .env.example is committed (CLAUDE.md §1.1)
+.env
+.env.*
+!.env.example
+*.kubeconfig
+kubeconfig*
+
+# Model weights never go in git (G§6.2)
+*.gguf
+*.safetensors
+*.bin
+jobs/finetune/runs/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
