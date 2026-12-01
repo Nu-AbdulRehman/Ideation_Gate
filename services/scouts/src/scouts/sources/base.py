@@ -32,6 +32,7 @@ class ScanArgs:
     cursor: dict[str, Any]
     query: str | None = None
     since_ts: int | None = None  # unix seconds; only items created after this
+    per_month_pages: int | None = None  # backfill: this many pages per calendar month
 
 
 class Scanner(Protocol):

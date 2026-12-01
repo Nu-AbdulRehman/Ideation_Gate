@@ -117,3 +117,24 @@ async def test_non_json_error_from_proxy_becomes_source_error(fake_tools, tools)
     with pytest.raises(SourceError, match="502"):
         await client.fetch("https://hn.algolia.com/api/v1/search_by_date", "hackernews")
     assert len(fake_tools.calls) == 3  # bounded retries, then give up
+
+
+def test_month_windows_cover_range_without_gaps():
+    since = 1_735_689_600  # 2025-01-01T00:00:00Z
+    until = 1_741_000_000  # 2025-03-03
+    w = hn.month_windows(since, until)
+    assert [e - s > 0 for s, e in w] == [True] * 3
+    assert w[-1][0] == since and w[0][1] == until  # newest first, ends exactly at `until`
+    assert all(w[i][0] == w[i + 1][1] for i in range(len(w) - 1))  # contiguous
+
+
+async def test_backfill_queries_each_month_and_saves_cursor(repo, fake_tools, tools):
+    fake_tools.on(HN_PATH, ok(fixture("hn_ask_page")))
+    import time as _t
+    since = int(_t.time()) - 75 * 86400
+    r = await run_source("hackernews", repo, tools(), CFG, max_pages=1, since_ts=since,
+                         per_month_pages=1)
+    filters = [c["params"]["numericFilters"] for c in fake_tools.calls]
+    assert r.error is None and len(filters) >= 2 * 3  # 2 feeds x >= 3 months
+    assert all(f.startswith("created_at_i>=") for f in filters)
+    assert (await repo.get_cursor("hackernews"))["ask_hn"] > 0
