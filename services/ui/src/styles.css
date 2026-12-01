@@ -1,0 +1,24 @@
+:root { font-family: system-ui, sans-serif; color: #1c2230; background: #f4f6fa; }
+body { margin: 0; }
+nav { gap: 14px; padding: 10px 20px; background: #fff; border-bottom: 1px solid #dde1e8; }
+nav a { color: #2d5bc4; text-decoration: none; }
+nav a.active { font-weight: 600; }
+main { padding: 20px; }
+.row { display: flex; align-items: center; gap: 12px; }
+.grow { flex: 1; }
+.panel { background: #fff; border: 1px solid #dde1e8; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+.narrow { max-width: 460px; display: flex; flex-direction: column; gap: 10px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+input, select { padding: 6px 8px; font: inherit; }
+button { padding: 8px 14px; font: inherit; cursor: pointer; }
+button.link { background: none; border: none; color: #2d5bc4; padding: 0; }
+.error { color: #b3261e; font-size: 13px; }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #e7eaf0; }
+.chip.GO, .chip.done { background: #d8f0dd; }
+.chip.PIVOT, .chip.reconnecting { background: #fff1c7; }
+.chip.NO-GO, .chip.error { background: #f8d7d4; }
+.chip.cache { background: #dbe7ff; margin-left: 6px; }
+.timeline { font-size: 14px; max-height: 360px; overflow: auto; }
+.timeline .type { color: #5b6475; font-size: 12px; text-transform: uppercase; }
+table { border-collapse: collapse; }
+td, th { border: 1px solid #dde1e8; padding: 4px 10px; text-align: left; }
