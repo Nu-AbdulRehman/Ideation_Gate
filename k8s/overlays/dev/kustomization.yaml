@@ -1,0 +1,4 @@
+# Dev/test cluster (Member 2's PC, design §2.1): everything on, CronJobs active.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]

@@ -1,0 +1,62 @@
+# M13 AgenticOps: /trace, /runs/{id}/trace, /summary, /dashboard, /registry, /drift.
+apiVersion: v1
+kind: Service
+metadata: { name: agentops, labels: { app: agentops } }
+spec:
+  selector: { app: agentops }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: agentops, labels: { app: agentops } }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: agentops } }
+  template:
+    metadata: { labels: { app: agentops } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      initContainers:
+        - name: migrate
+          image: ideagate/agentops:unset
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "agentops.migrate"]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          env:
+            - name: APP_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: db-credentials, key: APP_DATABASE_URL } }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      containers:
+        - name: agentops
+          image: ideagate/agentops:unset
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          env:
+            - name: APP_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: db-credentials, key: APP_DATABASE_URL } }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: data, mountPath: /data }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: data, persistentVolumeClaim: { claimName: agentops-data } }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: agentops-data, labels: { app: agentops } }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }

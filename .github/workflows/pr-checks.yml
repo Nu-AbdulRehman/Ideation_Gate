@@ -104,5 +104,5 @@ jobs:
           curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
           for o in k8s/overlays/*/; do
             echo "== $o"
-            kubectl kustomize "$o" | ./kubeconform -strict -summary -ignore-missing-schemas
+            kubectl kustomize --load-restrictor LoadRestrictionsNone "$o" | ./kubeconform -strict -summary -ignore-missing-schemas
           done

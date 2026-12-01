@@ -1,0 +1,21 @@
+# One entry point (G§9): /api -> gateway (prefix stripped by Traefik), / -> ui (added with M1 UI).
+# The browser only ever reaches the gateway; it never calls a model or a scout (G§12).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: { name: strip-api }
+spec:
+  stripPrefix: { prefixes: ["/api"] }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ideagate
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: idea-validator-strip-api@kubernetescrd
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend: { service: { name: gateway, port: { number: 8000 } } }
