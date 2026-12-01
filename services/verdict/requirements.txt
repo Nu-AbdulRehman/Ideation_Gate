@@ -1,0 +1,7 @@
+# Runtime pins for the verdict image (G§4.4). Test deps live in pyproject [test].
+fastapi==0.165.0
+starlette==1.10.0
+pydantic==2.14.4
+pydantic_core==2.50.5
+uvicorn==0.55.0
+PyYAML==6.0.4
