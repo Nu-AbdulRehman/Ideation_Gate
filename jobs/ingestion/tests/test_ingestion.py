@@ -117,3 +117,22 @@ def test_bad_item_is_dropped_not_fatal(dsn):
     s = run(dsn, fake_embed)
     assert (s.added, s.dropped) == (1, 1)
     assert _q(dsn, "SELECT count(*) FROM raw_items WHERE processed_at IS NULL")[0][0] == 0
+
+
+def test_short_body_is_one_chunk():
+    card = {"name": "Taskly", "summary": "offline notes", "text": "I built Taskly because exports "
+            "were slow.", "problem": "", "is_complaint": False}
+    assert chunk_texts(card) == ["Taskly. offline notes\nI built Taskly because exports were slow."]
+
+
+def test_body_just_over_one_chunk_is_two_chunks():
+    words = " ".join(f"w{i:04d}" for i in range(300))  # 1,799 chars
+    chunks = chunk_texts({"name": "X", "summary": "", "text": words, "is_complaint": False})
+    assert len(chunks) == 2
+    assert chunks[1].endswith("w0299")
+
+
+def test_question_title_not_repeated_in_head_or_body():
+    ask = normalise("hackernews", "pain", ASK["url"], ASK["payload"], NOW)
+    first = chunk_texts(ask)[0]
+    assert first.count("Why is invoicing for freelancers still so painful") == 1
