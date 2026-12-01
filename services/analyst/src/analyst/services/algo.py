@@ -83,9 +83,16 @@ def months_back(today: date, n: int) -> list[date]:
     return out[::-1]
 
 
-def trend_slope(launches: list[int]) -> float:
-    """Least-squares slope of log(1 + launches) per month, divided by its mean."""
-    y = np.log1p(np.asarray(launches, dtype=float))
+def shares(niche: np.ndarray, total: np.ndarray) -> np.ndarray:
+    """A niche's monthly counts as a share of all counts that month. HN is sampled with a
+    fixed number of pages per calendar month (scouts backfill), so raw monthly counts are
+    capped by the sampling; the share is what actually moves."""
+    return np.asarray(np.divide(niche, total, out=np.zeros(len(niche)), where=total > 0))
+
+
+def trend_slope(share: list[float]) -> float:
+    """Least-squares slope of the monthly share, per month, divided by the mean share."""
+    y = np.asarray(share, dtype=float)
     if len(y) < 2 or y.mean() == 0:
         return 0.0
     slope = np.polyfit(np.arange(len(y)), y, 1)[0]

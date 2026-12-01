@@ -37,15 +37,24 @@ def test_ctfidf_finds_distinctive_terms():
     assert terms[0][0] == "notes" and terms[1][0] == "invoice"
 
 
-@pytest.mark.parametrize(("series", "size", "expected"), [
-    ([1, 1, 2, 2, 3, 4, 5, 6, 8, 10, 13, 16], 5, "rising"),
-    ([5] * 12, 5, "flat"),
-    ([9, 9, 9, 8, 8, 8, 8, 7, 7, 7, 7, 7], 50, "saturated"),
-    ([9, 9, 9, 8, 8, 8, 8, 7, 7, 7, 7, 7], 5, "flat"),  # shrinking but small: not saturated
+TOTAL = np.array([100] * 12)  # sampled months: every month has the same total
+
+
+@pytest.mark.parametrize(("series", "total", "size", "expected"), [
+    ([1, 1, 2, 2, 3, 4, 5, 6, 8, 10, 13, 16], TOTAL, 5, "rising"),
+    ([5] * 12, TOTAL, 5, "flat"),
+    ([9, 9, 9, 8, 8, 8, 8, 7, 7, 7, 7, 7], TOTAL, 50, "saturated"),
+    ([9, 9, 9, 8, 8, 8, 8, 7, 7, 7, 7, 7], TOTAL, 5, "flat"),  # shrinking but small
+    # raw count doubles, but so does every niche: the share is flat, so not rising
+    ([5, 5, 5, 5, 5, 5, 10, 10, 10, 10, 10, 10], np.array([100] * 6 + [200] * 6), 5, "flat"),
 ])
-def test_trend_labels(series, size, expected):
-    slope = algo.trend_slope(series)
+def test_trend_labels_use_share_of_month(series, total, size, expected):
+    slope = algo.trend_slope(algo.shares(np.array(series), total).tolist())
     assert algo.trend_label(slope, size, size_cut=40, rising=0.05) == expected
+
+
+def test_share_of_empty_month_is_zero():
+    assert algo.shares(np.array([3, 0]), np.array([6, 0])).tolist() == [0.5, 0.0]
 
 
 def test_months_back_crosses_year():

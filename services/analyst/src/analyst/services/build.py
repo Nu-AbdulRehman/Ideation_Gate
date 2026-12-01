@@ -80,8 +80,10 @@ def build(dsn: str, cfg: dict[str, Any], today: date | None = None) -> BuildSumm
         conn.execute("UPDATE cards SET niche_id = NULL WHERE niche_id IS NOT NULL")
         conn.execute("DELETE FROM niches")
         trend_n = int(cfg["trend_months"])
+        total = launches.sum(axis=0)[-trend_n:]
         for c in range(k):
-            slope = algo.trend_slope(launches[c, -trend_n:].tolist())
+            # share of all launches that month, not raw counts (HN is sampled per month)
+            slope = algo.trend_slope(algo.shares(launches[c, -trend_n:], total).tolist())
             label = algo.trend_label(slope, int(sizes[c]), size_cut, float(cfg["rising_slope"]))
             centroid = algo.normalise(x[labels == c]).mean(axis=0)
             conn.execute(
