@@ -163,3 +163,10 @@ def test_trace_emit_without_loop_does_not_raise():
     tc = TraceClient(None, batch_size=1)
     tc.emit(_rec())  # no running loop here
     assert len(tc._buf) == 1
+
+
+def test_httpx_request_urls_are_not_logged():
+    from common.logs import setup_logging
+
+    setup_logging("t")
+    assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)

@@ -164,6 +164,8 @@ class FetchRequest(Contract):
     json_body: dict[str, Any] | None = None
     source: Source
     run_id: str | None = None
+    step_id: int | None = Field(default=None, ge=0)  # caller's step, for the trace tree
+    parent_step: int | None = Field(default=None, ge=0)
     purpose: str = Field(default="scout", max_length=100)
 
 
@@ -189,6 +191,8 @@ class LLMRequest(Contract):
     temperature: float = Field(default=0.0, ge=0, le=2)
     max_tokens: int = Field(default=1024, ge=1, le=8192)
     run_id: str | None = None
+    step_id: int | None = Field(default=None, ge=0)
+    parent_step: int | None = Field(default=None, ge=0)
     fallback: bool = False
 
 
