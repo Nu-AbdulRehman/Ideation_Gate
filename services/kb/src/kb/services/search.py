@@ -20,6 +20,7 @@ from kb.services.models import Embed, Rerank
 
 Mode = Literal["vector", "keyword", "hybrid", "hybrid_rerank"]
 RRF_K = 60
+PER_CARD = 2  # at most this many chunks of one card in a result: evidence from many cards
 QUOTE_CHARS = 400
 CACHE_HITS = Counter("cache_hits_total", "Cache hits", ["cache"])
 CACHE_MISSES = Counter("cache_misses_total", "Cache misses", ["cache"])
@@ -35,6 +36,19 @@ def rrf(*ranked: list[dict[str, Any]]) -> list[dict[str, Any]]:
             score[cid] = score.get(cid, 0.0) + 1.0 / (RRF_K + rank)
             rows.setdefault(cid, row)
     return [rows[c] for c in sorted(score, key=lambda c: -score[c])]
+
+
+def cap_per_card(rows: list[dict[str, Any]], k: int) -> list[int]:
+    """Indexes of the first k rows, keeping at most PER_CARD rows per card."""
+    seen: dict[str, int] = {}
+    keep: list[int] = []
+    for i, r in enumerate(rows):
+        if seen.get(r["card_id"], 0) < PER_CARD:
+            seen[r["card_id"]] = seen.get(r["card_id"], 0) + 1
+            keep.append(i)
+            if len(keep) == k:
+                break
+    return keep
 
 
 def to_evidence(row: dict[str, Any], score: float | None, now: datetime) -> EvidenceItem:
@@ -78,19 +92,21 @@ class SearchService:
         now = datetime.now(UTC)
         n, f = self.candidates, req.filters
         if mode == "keyword":
-            rows = await self.repo.keyword_top(req.query, f, req.k)
-            return [to_evidence(r, None, now) for r in rows]
+            rows = await self.repo.keyword_top(req.query, f, n)
+            return [to_evidence(rows[i], None, now) for i in cap_per_card(rows, req.k)]
         qvec = await asyncio.to_thread(self.embed, req.query)
         if mode == "vector":
-            return [to_evidence(r, None, now) for r in await self.repo.vector_top(qvec, f, req.k)]
+            rows = await self.repo.vector_top(qvec, f, n)
+            return [to_evidence(rows[i], None, now) for i in cap_per_card(rows, req.k)]
         vec_rows, kw_rows = await asyncio.gather(
             self.repo.vector_top(qvec, f, n), self.repo.keyword_top(req.query, f, n))
         fused = rrf(vec_rows, kw_rows)
         if mode == "hybrid":
-            return [to_evidence(r, None, now) for r in fused[:req.k]]
+            return [to_evidence(fused[i], None, now) for i in cap_per_card(fused, req.k)]
         top = fused[:self.rerank_top]
         if not top:
             return []
         scores = await asyncio.to_thread(self.rerank, req.query, [r["text"] for r in top])
-        order = sorted(range(len(top)), key=lambda i: -scores[i])[:req.k]
-        return [to_evidence(top[i], scores[i], now) for i in order]
+        order = sorted(range(len(top)), key=lambda i: -scores[i])
+        ranked = [top[i] for i in order]
+        return [to_evidence(ranked[i], scores[order[i]], now) for i in cap_per_card(ranked, req.k)]

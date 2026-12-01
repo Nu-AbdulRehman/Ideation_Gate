@@ -29,21 +29,27 @@ class Embedder(Protocol):
 
 
 def chunk_texts(card: dict[str, Any]) -> list[str]:
-    """Every chunk starts with the card name and summary, so a chunk alone still says what
-    it is about; the body is split on whitespace with overlap."""
-    head = ". ".join(x for x in (card["name"], card.get("summary", "")) if x).strip()
+    """Every chunk starts with the card name (and summary when it differs), so a chunk alone
+    still says what it is about; the body is split on whitespace with overlap."""
+    name, summary = card["name"], card.get("summary", "")
+    head = name if not summary or summary.lower() in name.lower() else f"{name}. {summary}"
     body_parts = [card.get("problem", "")] if card.get("is_complaint") else []
     body_parts.append(card.get("text", ""))
     body = " ".join(" ".join(p.split()) for p in body_parts if p).strip()
-    if not body or body == head:
+    if body.lower().startswith(name.lower()):
+        body = body[len(name):].lstrip(" .?:-")
+    if not body or body.lower() in head.lower():
         return [head]
     out: list[str] = []
     i = 0
-    while i < len(body) and len(out) < MAX_CHUNKS:
+    while len(out) < MAX_CHUNKS:
         piece = body[i:i + CHUNK_CHARS]
-        if i + CHUNK_CHARS < len(body) and " " in piece:
+        last = i + CHUNK_CHARS >= len(body)
+        if not last and " " in piece:
             piece = piece[:piece.rfind(" ")]
         out.append(f"{head}\n{piece}")
+        if last:  # the rest of the body fit in this chunk: stop, don't re-chunk the tail
+            break
         i += max(len(piece) - OVERLAP_CHARS, 1)
     return out
 
