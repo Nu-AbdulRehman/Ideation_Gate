@@ -16,8 +16,7 @@ scripts/build_images.sh "$(git rev-parse --short HEAD)"
 k3d image import -c ideagate $(docker images --format '{{.Repository}}:{{.Tag}}' | grep ":$(git rev-parse --short HEAD)$")
 scripts/create_secrets.sh
 scripts/deploy.sh demo "$(git rev-parse --short HEAD)"
-kubectl -n idea-validator exec -i postgres-0 -- pg_restore -U ideagate -d kb --data-only \
-  --disable-triggers --single-transaction < kb.dump   # card snapshot from the GitHub Release
+scripts/seed_cluster.sh data/snapshot/kb.dump      # card snapshot (GitHub Release asset)
 curl localhost:8080/api/health
 ```
 
