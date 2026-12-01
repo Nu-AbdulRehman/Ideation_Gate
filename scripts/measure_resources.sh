@@ -3,7 +3,7 @@
 # Samples `kubectl top pods` N times (while you drive load, e.g. smoke runs) and prints the
 # peak CPU and memory per container, plus suggested values: request ≈ peak; memory limit
 # ≈ 2x peak (OOM-kill margin), CPU limit ≈ 4x (CPU over the limit is throttled, not killed).
-# Usage: scripts/measure_resources.sh [samples=12] [interval_s=10] > docs/report/resources.md
+# Usage: scripts/measure_resources.sh [samples=12] [interval_s=10]   (paste into docs/report/resources.md)
 set -euo pipefail
 NS=idea-validator
 N="${1:-12}"; EVERY="${2:-10}"

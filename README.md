@@ -47,7 +47,7 @@ python -m scouts --source hackernews --since 2025-06-01 --per-month-pages 2   # 
 python -m scouts --source github --max-pages 4 --since 2025-06-01
 python -m ingestion run                                                  # in the ingestion image
 scripts/export_snapshot.sh            # kb snapshot -> data/snapshot/kb.dump (release asset)
-scripts/measure_resources.sh > docs/report/resources.md   # while driving load (G§9.1)
+scripts/measure_resources.sh          # while driving load; copy the table into docs/report/resources.md (G§9.1)
 ```
 
 ## Repository layout
