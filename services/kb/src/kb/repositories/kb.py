@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
@@ -67,6 +68,12 @@ class KbRepository:
             return await cur.fetchall()
 
     async def keyword_top(self, query: str, f: SearchFilters, n: int) -> list[dict[str, Any]]:
+        """OR of the query's words: a natural-language query rarely has every word in one
+        chunk, and ts_rank_cd still ranks chunks with more of them higher."""
+        words = re.findall(r"[A-Za-z0-9+#]+", query)
+        if not words:
+            return []
+        query = " or ".join(words)
         where, args = _where(f)
         async with self.pool.connection() as conn:
             cur = conn.cursor(row_factory=dict_row)

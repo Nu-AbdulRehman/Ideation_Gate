@@ -86,3 +86,24 @@ def test_card_lists_platforms(client):
 def test_health_and_ready(client):
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/ready").status_code == 200
+
+
+def test_keyword_matches_any_word_not_all(client):
+    # no chunk has both "markdown" and "invoice": AND semantics would return nothing
+    assert set(_ids(_search(client, "markdown invoice", mode="keyword"))) == {B, C, D}
+
+
+def test_at_most_two_chunks_per_card(kb_dsn, client):
+    with psycopg.connect(kb_dsn) as c:
+        for n in range(1, 4):
+            c.execute("INSERT INTO chunks (chunk_id, card_id, ord, text, embedding, source) "
+                      "SELECT card_id || '#c' || %s, card_id, %s, text || ' invoice', embedding, "
+                      "source FROM chunks WHERE chunk_id = %s", (n, n, f"{D}#c0"))
+        c.execute("UPDATE kb_meta SET value = (value::int + 1)::text WHERE key='index_ver'")
+    try:
+        for mode in ("vector", "keyword", "hybrid", "hybrid_rerank"):
+            ids = _ids(_search(client, "invoice tool", k=5, mode=mode))
+            assert ids.count(D) <= 2, mode
+    finally:
+        with psycopg.connect(kb_dsn) as c:
+            c.execute("DELETE FROM chunks WHERE card_id = %s AND ord > 0", (D,))
