@@ -28,11 +28,18 @@ class TraceClient:
         self._client = client or httpx.AsyncClient(timeout=3.0)
         self._buf: list[TraceRecord] = []
         self._task: asyncio.Task[None] | None = None
+        self._pending: set[asyncio.Task[None]] = set()  # keep refs so tasks aren't GC'd
 
     def emit(self, record: TraceRecord) -> None:
         self._buf.append(record)
-        if len(self._buf) >= self.batch_size:
-            asyncio.get_running_loop().create_task(self.flush())
+        if len(self._buf) < self.batch_size:
+            return
+        try:
+            task = asyncio.get_running_loop().create_task(self.flush())
+        except RuntimeError:  # no running loop: the periodic flush or aclose() picks it up
+            return
+        self._pending.add(task)
+        task.add_done_callback(self._pending.discard)
 
     async def flush(self) -> None:
         batch, self._buf = self._buf, []

@@ -143,3 +143,23 @@ def test_evidence_id_must_match_card():
     with pytest.raises(ValueError):
         EvidenceItem(evidence_id="card_aaaaaaaa#c0", card_id="card_bbbbbbbb", quote="q",
                      source="github", url="https://x.io", retrieved_at=datetime.now(UTC))
+
+
+def test_ready_times_out_slow_dependency():
+    async def hangs():
+        await asyncio.sleep(10)
+
+    r = TestClient(_app(hangs)).get("/ready")
+    assert r.status_code == 503 and r.json()["error"] == "TimeoutError"
+
+
+def test_metrics_count_crashed_requests():
+    c = TestClient(_app(), raise_server_exceptions=False)
+    c.get("/boom")
+    assert 'route="/boom",status="500"' in c.get("/metrics").text
+
+
+def test_trace_emit_without_loop_does_not_raise():
+    tc = TraceClient(None, batch_size=1)
+    tc.emit(_rec())  # no running loop here
+    assert len(tc._buf) == 1
