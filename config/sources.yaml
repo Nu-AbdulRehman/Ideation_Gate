@@ -24,8 +24,8 @@ domains:
     cache_seconds: 3600
   api.github.com:
     platform: github
-    rate: 0.4
-    burst: 2
+    rate: 0.15        # 9 req/min: under the unauthenticated search limit (10/min) too
+    burst: 1
     cache_seconds: 86400
     credential: GITHUB_TOKEN        # Secret source-keys -> "Authorization: Bearer"
   api.producthunt.com:
@@ -58,3 +58,7 @@ injection_patterns:
 # Scout topics (M4 design §2).
 topics: [saas, devtools, education, productivity, health, fintech, ai, developer-tools,
          self-hosted, analytics, automation, open-source]
+
+# Product Hunt topic slugs (GraphQL `posts(topic:)`).
+producthunt_topics: [saas, developer-tools, productivity, education, health-fitness, fintech,
+                     artificial-intelligence, no-code, analytics]
