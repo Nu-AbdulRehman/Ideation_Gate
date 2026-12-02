@@ -3,7 +3,7 @@
 Shows the rubric anchors, the idea, features, evidence and the draft label; you accept it or
 correct it. Each decision is appended to --out at once (resume-safe), with `checked_by`, the
 draft kept under `draft_label`, and `corrected` true when anything changed. Checked rows
-become the test set (`split.py --test-from-checked`).
+become the test set, and split.py removes their ideas from training (CLAUDE.md §1.13).
 
 Usage: python review_cli.py --in data/labelled.jsonl --reviewer <github-login> [--limit 35]
        [--dimension risk] [--out data/checked.jsonl]
@@ -60,7 +60,8 @@ def edit(row: dict[str, Any], ask: Ask) -> dict[str, Any]:
             if i == "-":
                 ids = []
             else:
-                ids = lab["evidence_ids"] if not i else [x.strip() for x in i.split(",") if x]
+                parts = [x.strip() for x in i.split(",")]
+                ids = lab["evidence_ids"] if not i else [x for x in parts if x]
             bad = [x for x in ids if x not in allowed]
             if bad:
                 raise ValueError(f"not in this row's evidence: {bad}")
@@ -88,7 +89,7 @@ def review(rows: list[dict[str, Any]], rubrics: dict[str, dict[str, Any]], revie
         for row in todo:
             if limit is not None and n >= limit:
                 break
-            say(show(row, rubrics[row["dimension"]]))
+            say(show(row, rubrics[row["rubric_version"]]))
             choice = ask("[a]ccept  [e]dit  [s]kip  [q]uit > ").strip().lower()
             if choice == "q":
                 break

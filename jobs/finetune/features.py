@@ -17,6 +17,8 @@ import re
 from typing import Any
 
 # Small, explicit vocabularies: a keyword hit is a signal for the model, never a verdict.
+# A word matches whole (plus a plural s/es): "go" never matches "google", "tax" never
+# "taxonomy". A trailing * marks a deliberate stem: "diagnos*" matches diagnosis, diagnose.
 SKILLS = (
     "python", "javascript", "typescript", "react", "node", "django", "flask", "fastapi",
     "sql", "postgres", "docker", "kubernetes", "machine learning", "deep learning", "nlp",
@@ -26,24 +28,26 @@ SKILLS = (
     "java", "c++", "unity", "game", "browser extension", "chrome extension", "api",
 )
 REGULATED = (
-    "medical", "health", "patient", "diagnos", "clinical", "therapy", "prescription",
-    "bank", "loan", "credit", "invest", "trading", "insurance", "tax", "legal advice",
-    "lawyer", "children", "kids", "minor", "gambling", "betting", "crypto", "weapon",
-    "drug", "surveillance", "biometric", "facial recognition",
+    "medical", "health", "healthcare", "patient", "diagnos*", "clinic", "clinical", "therap*",
+    "prescription", "bank", "banking", "loan", "credit", "invest*", "trading", "insurance",
+    "tax", "legal advice", "lawyer", "children", "kid", "minor", "gambling", "betting",
+    "crypto*", "weapon", "drug", "surveillance", "biometric", "facial recognition",
 )
 PLATFORMS = (
     "api", "instagram", "tiktok", "twitter", "x.com", "facebook", "whatsapp", "linkedin",
     "youtube", "reddit", "discord", "slack", "shopify", "app store", "play store",
-    "openai", "chatgpt", "scrape", "scraping",
+    "openai", "chatgpt", "scrape", "scraper", "scraping",
 )
 PERSONAL_DATA = {
     "location": ("location", "gps", "address"),
     "health": ("health", "medical", "symptom", "mental"),
     "financial": ("bank", "salary", "income", "payment", "credit card"),
-    "biometric": ("face", "fingerprint", "biometric", "voice print"),
+    # Not a bare "face": "users face this problem" is not biometric data.
+    "biometric": ("face recognition", "face id", "facial", "fingerprint", "biometric",
+                  "voice print"),
     "contacts": ("contacts", "phone number", "email list"),
     "camera": ("camera", "webcam", "photo of"),
-    "children": ("child", "kids", "student records"),
+    "children": ("child", "children", "kid", "student records"),
 }
 
 
@@ -53,8 +57,23 @@ def _text(idea: dict[str, Any], evidence: list[dict[str, Any]]) -> str:
     return " ".join(str(p) for p in parts).lower()
 
 
+def _pattern(word: str) -> re.Pattern[str]:
+    # Lookarounds, not \b: "c++" and "ci/cd" end in non-word characters, where \b fails.
+    if word.endswith("*"):
+        return re.compile(rf"(?<![a-z0-9]){re.escape(word[:-1])}")
+    return re.compile(rf"(?<![a-z0-9]){re.escape(word)}(?:s|es)?(?![a-z0-9])")
+
+
+_PATTERNS: dict[str, re.Pattern[str]] = {}
+
+
 def _hits(text: str, words: tuple[str, ...]) -> list[str]:
-    return [w for w in words if re.search(r"\b" + re.escape(w), text)]
+    out = []
+    for w in words:
+        pat = _PATTERNS.get(w) or _PATTERNS.setdefault(w, _pattern(w))
+        if pat.search(text):
+            out.append(w.rstrip("*"))
+    return out
 
 
 def evidence_counts(evidence: list[dict[str, Any]]) -> dict[str, int]:

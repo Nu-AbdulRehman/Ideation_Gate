@@ -4,12 +4,19 @@ Ideas come from kb cards: a product card's pitch, or an idea derived from a comp
 Evidence is what M6 retrieves for the idea (3–8 chunks), with the idea's own card removed so
 it can't count as its own competitor or its own proof. About 15 % of rows get evidence
 retrieved for a different idea, to teach low scores and abstention. Dimensions are spread
-evenly; score levels are balanced later, after labelling (`split.py`).
+evenly; split.py reports the score levels after labelling.
 
-Ideas in the verdict labelled set (`eval/labelled/`) are excluded (CLAUDE.md §1.13).
+Ideas in the verdict labelled set (`eval/labelled/`) are excluded, matched by card id or
+normalised title (CLAUDE.md §1.13); the run stops if that folder is missing, unless
+--no-labelled-set says it doesn't exist yet. Cards with the same normalised title become one
+idea, so one product can't land on both sides of the split.
+
+The kb DSN is read from $KB_DATABASE_URL (or --dsn-env names another variable), never from
+the command line, where it would show in shell history and the process list. libpq's
+PGPASSFILE works too: leave the password out of the DSN.
 
 Usage:
-  python build_dataset.py --dsn "$KB_DATABASE_URL" --kb-url http://localhost:8002 \
+  python build_dataset.py --kb-url http://localhost:8002 \
       [--analyst-url http://localhost:8004] --n 400 --out data/raw.jsonl
 """
 
@@ -18,7 +25,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
+import re
 import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -27,7 +36,6 @@ from typing import Any
 import features as feats
 from prompt import DIMENSIONS
 
-RUBRIC_VERSION = 1
 WEAK_SHARE = 0.15
 K_RETRIEVE = 10
 MIN_EVIDENCE, MAX_EVIDENCE = 3, 8
@@ -75,15 +83,20 @@ def idea_from_card(card: dict[str, Any]) -> dict[str, Any] | None:
         return None
     who = card.get("customer") or "people"
     return {"title": f"Fix: {name[:100]}",
-            "summary": f"A tool for {who} who face this problem: {problem[:350]}",
+            "summary": f"A tool for {who} with this problem: {problem[:350]}",
             "kind": "complaint"}
 
 
+def norm_title(title: str) -> str:
+    """Lower case, punctuation and extra spaces removed: 'Lab-Slot!' == 'lab slot'."""
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", str(title).lower()).split())
+
+
 def excluded_ideas(folder: Path) -> tuple[set[str], set[str]]:
-    """Card ids and lower-cased titles of every idea in the verdict labelled set."""
+    """Card ids and normalised titles of every idea in the verdict labelled set."""
     ids: set[str] = set()
     titles: set[str] = set()
-    for f in sorted(folder.glob("*.jsonl")) if folder.is_dir() else []:
+    for f in sorted(folder.glob("*.jsonl")):
         for line in f.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
@@ -94,7 +107,7 @@ def excluded_ideas(folder: Path) -> tuple[set[str], set[str]]:
             idea = row.get("idea") or {}
             title = idea.get("title") if isinstance(idea, dict) else row.get("title")
             if title:
-                titles.add(str(title).strip().lower())
+                titles.add(norm_title(title))
     return ids, titles
 
 
@@ -111,15 +124,30 @@ def pick_evidence(items: list[dict[str, Any]], own_card: str, rng: random.Random
 
 def build(cards: Iterable[dict[str, Any]], n: int, seed: int, search: Search,
           analyst: Analyst, complaints_of: Complaints,
-          exclude: tuple[set[str], set[str]] = (set(), set())) -> list[dict[str, Any]]:
-    """Rows in the prompt.py raw format, without labels. Deterministic for a given seed."""
+          exclude: tuple[set[str], set[str]] = (set(), set()), rubric_version: int = 1,
+          stats: dict[str, int] | None = None) -> list[dict[str, Any]]:
+    """Rows in the prompt.py raw format, without labels. Deterministic for a given seed.
+    `stats`, if given, gets the excluded and duplicate-title counts."""
     rng = random.Random(seed)
     ex_ids, ex_titles = exclude
     ideas: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    seen_titles: set[str] = set()
+    excluded = dupes = 0
     for card in cards:
         idea = idea_from_card(card)
-        if idea and card["id"] not in ex_ids and idea["title"].lower() not in ex_titles:
-            ideas.append((card, idea))
+        if not idea:
+            continue
+        key = norm_title(card.get("name") or idea["title"])
+        if card["id"] in ex_ids or key in ex_titles or norm_title(idea["title"]) in ex_titles:
+            excluded += 1
+            continue
+        if key in seen_titles:  # same product twice: keep the first card (cards come sorted)
+            dupes += 1
+            continue
+        seen_titles.add(key)
+        ideas.append((card, idea))
+    if stats is not None:
+        stats.update(excluded=excluded, duplicate_titles=dupes)
     rng.shuffle(ideas)
     rows: list[dict[str, Any]] = []
     for card, idea in ideas:
@@ -145,7 +173,7 @@ def build(cards: Iterable[dict[str, Any]], n: int, seed: int, search: Search,
         rows.append({
             "idea_id": "idea_" + stable_id(card["id"]),
             "dimension": dim,
-            "rubric_version": f"{dim}@v{RUBRIC_VERSION}",
+            "rubric_version": f"{dim}@v{rubric_version}",
             "idea": idea_out,
             "features": feats.compute(dim, idea_out, evidence, an, profile),
             "evidence": [{k: e[k] for k in ("id", "source", "quote")} for e in evidence],
@@ -214,24 +242,45 @@ def analyst_features(analyst_url: str | None) -> Analyst:
 
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="build_dataset")
-    p.add_argument("--dsn", required=True, help="kb database (read-only use)")
+    p.add_argument("--dsn-env", default="KB_DATABASE_URL",
+                   help="environment variable holding the kb DSN (read-only use)")
     p.add_argument("--kb-url", required=True, help="M6 kb service")
     p.add_argument("--analyst-url", help="M7 analyst service (competition features)")
     p.add_argument("--n", type=int, default=400)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--labelled-dir", type=Path, default=REPO / "eval" / "labelled")
+    p.add_argument("--no-labelled-set", action="store_true",
+                   help="the verdict labelled set doesn't exist yet: build without excluding")
+    p.add_argument("--rubric-version", type=int, default=1)
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
-    rows = build(load_cards(a.dsn), a.n, a.seed, kb_search(a.kb_url),
-                 analyst_features(a.analyst_url), complaints_from_db(a.dsn),
-                 excluded_ideas(a.labelled_dir))
+    dsn = os.environ.get(a.dsn_env)
+    if not dsn:
+        p.error(f"set ${a.dsn_env} to the kb DSN")
+    missing = [d for d in DIMENSIONS
+               if not (REPO / "rubrics" / f"{d}@v{a.rubric_version}.yaml").is_file()]
+    if missing:
+        p.error(f"no @v{a.rubric_version} rubric for {missing}")
+    if a.no_labelled_set:
+        exclude: tuple[set[str], set[str]] = (set(), set())
+    elif not a.labelled_dir.is_dir():
+        p.error(f"{a.labelled_dir} is missing: the labelled set must be excluded "
+                "(CLAUDE.md §1.13); pass --no-labelled-set only if it doesn't exist yet")
+    else:
+        exclude = excluded_ideas(a.labelled_dir)
+    stats: dict[str, int] = {}
+    rows = build(load_cards(dsn), a.n, a.seed, kb_search(a.kb_url),
+                 analyst_features(a.analyst_url), complaints_from_db(dsn), exclude,
+                 a.rubric_version, stats)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with a.out.open("w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     by_dim = {d: sum(r["dimension"] == d for r in rows) for d in DIMENSIONS}
     weak = sum(r["meta"]["weak_evidence"] for r in rows)
-    print(json.dumps({"rows": len(rows), "by_dimension": by_dim, "weak_evidence": weak}))
+    print(json.dumps({"rows": len(rows), "by_dimension": by_dim, "weak_evidence": weak,
+                      "labelled_set": "not used" if a.no_labelled_set else str(a.labelled_dir),
+                      "labelled_set_titles": len(exclude[1]), **stats}))
     return 0 if len(rows) >= a.n else 1
 
 

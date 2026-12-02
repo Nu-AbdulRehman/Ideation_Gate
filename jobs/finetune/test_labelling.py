@@ -12,6 +12,7 @@ import label_with_ollama as lw
 import pytest
 
 RUBRICS = lw.load_rubrics(lw.RUBRICS)
+PROMPT = lw.load_prompt(lw.LABELLER_PROMPT)
 
 
 def _card(i: int, product: bool = True) -> dict[str, Any]:
@@ -138,24 +139,26 @@ def test_run_is_resume_safe_and_retries_once(tmp_path: Path) -> None:
 
     out, err = tmp_path / "l.jsonl", tmp_path / "e.jsonl"
     rows = [_row(1), _row(2)]
-    assert lw.run(rows, RUBRICS, chat, out, err, "test", log=lambda _m: None) == 2
+    assert lw.run(rows, RUBRICS, chat, out, err, "test", PROMPT, log=lambda _m: None) == 2
     assert len(calls) == 3  # first row retried once
-    assert lw.run(rows, RUBRICS, chat, out, err, "test", log=lambda _m: None) == 0
+    assert lw.run(rows, RUBRICS, chat, out, err, "test", PROMPT, log=lambda _m: None) == 0
     labelled = [json.loads(x) for x in out.read_text().splitlines()]
     assert [r["label"]["score"] for r in labelled] == [2.0, 2.0]
     assert all(r["checked_by"] is None and r["label_source"] == "test" for r in labelled)
+    assert all(r["labeller_prompt_version"] == "labeller@v1" for r in labelled)
 
 
 def test_failing_row_goes_to_errors_not_dataset(tmp_path: Path) -> None:
     out, err = tmp_path / "l.jsonl", tmp_path / "e.jsonl"
-    n = lw.run([_row(1)], RUBRICS, lambda _m, _f: "nope", out, err, "t", log=lambda _m: None)
+    n = lw.run([_row(1)], RUBRICS, lambda _m, _f: "nope", out, err, "t", PROMPT,
+               log=lambda _m: None)
     assert n == 0 and out.read_text() == ""
     assert "error" in json.loads(err.read_text())
 
 
 def test_every_dimension_has_a_rubric_prompt() -> None:
     for dim in bd.DIMENSIONS:
-        text = lw.rubric_text(RUBRICS[dim])
+        text = lw.rubric_text(RUBRICS[f"{dim}@v1"])
         assert all(f"{lvl}:" in text for lvl in range(6))
 
 
@@ -226,3 +229,224 @@ def test_training_rows_carry_the_rubric_anchors(tmp_path: Path) -> None:
     assert prompt.anchors_for("smoke@v0") == ""
     msgs = prompt.to_chat_row(_labelled(1))["messages"]
     assert "Anchors:" in msgs[0]["content"] and msgs[-1]["role"] == "assistant"
+
+
+# ---------- review of #26 ----------
+
+
+@pytest.mark.parametrize(
+    ("text", "words", "want"),
+    [
+        ("google sheets javascript apiary", feats.SKILLS, ["javascript"]),  # not go/java/api
+        ("taxonomy of minority tradingcards", feats.REGULATED, []),  # not tax/minor/trading
+        ("built in go and java with c++ and ci/cd", feats.SKILLS, ["ci/cd", "go", "java", "c++"]),
+        ("two apis", feats.SKILLS, ["api"]),  # plural
+        ("diagnosis for kids, taxes, a therapist", feats.REGULATED,
+         ["diagnos", "therap", "tax", "kid"]),  # stems and plurals
+        ("share on facebook", ("face",), []),
+        ("users who face this problem", feats.PERSONAL_DATA["biometric"], []),
+        ("unlock with face id", feats.PERSONAL_DATA["biometric"], ["face id"]),
+    ],
+)
+def test_keywords_match_whole_words(text: str, words: tuple[str, ...], want: list[str]) -> None:
+    assert feats._hits(text, words) == want
+
+
+def test_skills_to_learn_has_no_substring_hits() -> None:
+    idea = {"title": "Google Sheets add-on", "summary": "javascript tool for apiary owners"}
+    f = feats.skills(idea, {"skills": ["javascript"]})
+    assert f["skills_to_learn"] == [] and f["skill_overlap"] == 1.0
+
+
+def test_retry_sends_the_validation_error_back(tmp_path: Path) -> None:
+    seen: list[list[dict[str, str]]] = []
+    good = json.dumps({"score": 2, "confidence": 0.5, "evidence_ids": ["card_a#c0"],
+                       "reason": "r"})
+
+    def chat(msgs: list[dict[str, str]], _fmt: dict[str, Any]) -> str:
+        seen.append(msgs)
+        return "not json" if len(seen) == 1 else good
+
+    lw.run([_row(1)], RUBRICS, chat, tmp_path / "l", tmp_path / "e", "t", PROMPT,
+           log=lambda _m: None)
+    assert len(seen) == 2 and len(seen[1]) == len(seen[0]) + 2
+    assert seen[1][-2] == {"role": "assistant", "content": "not json"}
+    assert "rejected by the validator" in seen[1][-1]["content"]
+    assert "JSONDecodeError" in seen[1][-1]["content"]
+
+
+def test_transport_failures_are_not_marked_done_and_stop_the_run(tmp_path: Path) -> None:
+    def down(_m: list[dict[str, str]], _f: dict[str, Any]) -> str:
+        raise lw.ChatError("ReadTimeout")
+
+    out, err = tmp_path / "l.jsonl", tmp_path / "e.jsonl"
+    rows = [_row(i) for i in range(8)]
+    with pytest.raises(lw.ChatError):
+        lw.run(rows, RUBRICS, down, out, err, "t", PROMPT, log=lambda _m: None)
+    assert out.read_text() == "" and err.read_text() == ""  # a rerun retries every row
+
+
+def test_one_transport_failure_skips_only_that_row(tmp_path: Path) -> None:
+    good = json.dumps({"score": 1, "confidence": 0.5, "evidence_ids": ["card_a#c0"],
+                       "reason": "r"})
+    calls: list[int] = []
+
+    def flaky(_m: list[dict[str, str]], _f: dict[str, Any]) -> str:
+        calls.append(1)
+        if len(calls) == 1:
+            raise lw.ChatError("HTTPStatusError: 500")
+        return good
+
+    out, err = tmp_path / "l.jsonl", tmp_path / "e.jsonl"
+    assert lw.run([_row(1), _row(2)], RUBRICS, flaky, out, err, "t", PROMPT,
+                  log=lambda _m: None) == 1
+    assert err.read_text() == ""
+    assert lw.run([_row(1), _row(2)], RUBRICS, flaky, out, err, "t", PROMPT,
+                  log=lambda _m: None) == 1  # the failed row is retried on the rerun
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "error"),
+    [
+        (200, {"error": "model not found"}, "KeyError"),  # no "message" in the body
+        (500, {"error": "boom"}, "HTTPStatusError"),
+        (200, "not json", "JSONDecodeError"),
+    ],
+)
+def test_ollama_chat_turns_transport_errors_into_chat_errors(
+    status: int, body: Any, error: str
+) -> None:
+    httpx = pytest.importorskip("httpx")
+
+    def handler(_req: Any) -> Any:
+        if isinstance(body, str):
+            return httpx.Response(status, text=body)
+        return httpx.Response(status, json=body)
+
+    chat = lw.ollama_chat("http://ollama.test", "m", 1.0, transport=httpx.MockTransport(handler))
+    with pytest.raises(lw.ChatError, match=error):
+        chat([{"role": "user", "content": "x"}], {})
+
+
+def test_each_row_uses_its_own_rubric_version(tmp_path: Path) -> None:
+    out, err = tmp_path / "l.jsonl", tmp_path / "e.jsonl"
+    row = {**_row(1, "risk"), "rubric_version": "risk@v9"}
+    lw.run([row], RUBRICS, lambda _m, _f: "{}", out, err, "t", PROMPT, log=lambda _m: None)
+    assert "no rubric file for 'risk@v9'" in json.loads(err.read_text())["error"]
+
+
+def test_labelled_set_matches_normalised_titles(tmp_path: Path) -> None:
+    cards = [_card(i) for i in range(10)]
+    (tmp_path / "set.jsonl").write_text(json.dumps({"idea": {"title": "  TOOL-3! "}}) + "\n",
+                                        encoding="utf-8")
+    stats: dict[str, int] = {}
+    rows = _build(cards, 10, exclude=bd.excluded_ideas(tmp_path), stats=stats)
+    assert cards[3]["id"] not in {r["meta"]["card_id"] for r in rows}
+    assert stats["excluded"] == 1
+
+
+def test_same_product_twice_becomes_one_idea() -> None:
+    cards = [_card(i) for i in range(10)]
+    cards[5] = {**cards[5], "name": "tool 2"}  # same product as card 2, another card id
+    stats: dict[str, int] = {}
+    rows = _build(cards, 10, stats=stats)
+    used = {r["meta"]["card_id"] for r in rows}
+    assert cards[2]["id"] in used and cards[5]["id"] not in used
+    assert stats["duplicate_titles"] == 1
+
+
+def test_build_refuses_a_missing_labelled_set(tmp_path: Path,
+                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KB_DATABASE_URL", "postgresql://kb")
+    with pytest.raises(SystemExit) as exc:
+        bd.main(["--kb-url", "http://kb", "--out", str(tmp_path / "r.jsonl"),
+                 "--labelled-dir", str(tmp_path / "missing")])
+    assert exc.value.code == 2
+
+
+def test_build_needs_the_dsn_in_the_environment(tmp_path: Path,
+                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("KB_DATABASE_URL", raising=False)
+    with pytest.raises(SystemExit):
+        bd.main(["--kb-url", "http://kb", "--out", str(tmp_path / "r.jsonl"),
+                 "--no-labelled-set"])
+
+
+def _done(i: int, dim: str, score: float | None, **kw: Any) -> dict[str, Any]:
+    return {**_labelled(i), "dimension": dim, "rubric_version": f"{dim}@v1",
+            "label": {"score": score, "confidence": 0.5,
+                      "evidence_ids": [] if score is None else ["card_a#c0"], "reason": "r"},
+            "meta": {"card_id": f"card_{i}"}, **kw}
+
+
+def test_split_puts_checked_ideas_only_in_test() -> None:
+    import split as sp
+
+    labelled = [_done(i, d, 3.0) for i in range(6) for d in ("risk", "learning")]
+    checked = [_done(2, "risk", 1.0, checked_by="MTH99910", corrected=True)]
+    train, test, report = sp.split(labelled, checked)
+    assert [r["idea_id"] for r in test] == ["idea_2"]
+    assert "idea_2" not in {r["idea_id"] for r in train}  # both dimensions of idea 2 left out
+    assert report["dropped_same_idea_as_test"] == 2 and report["train_rows"] == 10
+    assert "risk:3" not in report["train_missing_cells"]
+    assert "risk:abstain" in report["train_missing_cells"]
+
+
+def test_split_drops_labelled_set_ideas_and_refuses_checked_rows_in_training() -> None:
+    import split as sp
+
+    labelled = [_done(i, "risk", 2.0) for i in range(4)]
+    train, _, report = sp.split(labelled, [], (set(), {"t"}))  # every title is "T"
+    assert train == [] and report["dropped_labelled_set"] == 4
+    with pytest.raises(ValueError, match="checked row"):
+        sp.split([_done(1, "risk", 2.0, checked_by="x")], [])
+
+
+def test_split_cli_writes_chat_train_rows_and_raw_test_rows(tmp_path: Path) -> None:
+    import split as sp
+
+    lab, chk = tmp_path / "l.jsonl", tmp_path / "c.jsonl"
+    lab.write_text("".join(json.dumps(_done(i, "risk", 2.0)) + "\n" for i in range(3)))
+    chk.write_text(json.dumps(_done(0, "risk", 1.0, checked_by="x")) + "\n")
+    args = ["--labelled", str(lab), "--checked", str(chk), "--out", str(tmp_path),
+            "--no-labelled-set"]
+    assert sp.main([*args, "--min-test", "2"]) == 1  # too few checked rows: nothing written
+    assert not (tmp_path / "train.jsonl").exists()
+    assert sp.main([*args, "--min-test", "1"]) == 0
+    train = [json.loads(x) for x in (tmp_path / "train.jsonl").read_text().splitlines()]
+    assert {r["idea_id"] for r in train} == {"idea_1", "idea_2"}
+    assert all(r["checked_by"] is None and "messages" in r for r in train)
+    test = json.loads((tmp_path / "test.jsonl").read_text())
+    assert test["checked_by"] == "x" and test["label"]["score"] == 1.0
+
+
+@pytest.mark.parametrize("bad", ["inf", "nan", "1e309"])
+def test_review_rejects_non_finite_scores(bad: str) -> None:
+    # The range check already rejects inf and nan before int(v * 2) runs, so no OverflowError.
+    import review_cli as rc
+
+    with pytest.raises(ValueError):
+        rc.parse_score(bad)
+
+
+def test_review_ignores_blank_ids_in_a_list(tmp_path: Path) -> None:
+    import review_cli as rc
+
+    row = {**_labelled(1), "evidence": [{"id": "card_a#c0", "source": "s", "quote": "q"},
+                                        {"id": "card_b#c0", "source": "s", "quote": "q"}]}
+    ask = _answers("e", "2", "card_a#c0, ,card_b#c0", "", "")
+    assert rc.review([row], RUBRICS, "x", tmp_path / "c.jsonl", ask=ask,
+                     say=lambda _m: None) == 1
+    label = json.loads((tmp_path / "c.jsonl").read_text())["label"]
+    assert label["evidence_ids"] == ["card_a#c0", "card_b#c0"]
+
+
+def test_complaint_idea_template_adds_no_feature_keywords() -> None:
+    # The template's own words must not trigger a feature (it once said "who face ...").
+    idea = bd.idea_from_card({**_card(1, product=False), "problem": "x" * 40,
+                              "name": "y", "customer": "people"})
+    assert idea is not None
+    blank = {"title": "", "summary": ""}
+    prof = {"skills": [], "hours_per_week": 1, "weeks_available": 1, "compute": "laptop"}
+    for dim in ("risk", "feasibility"):
+        assert feats.compute(dim, idea, [], {}, prof) == feats.compute(dim, blank, [], {}, prof)

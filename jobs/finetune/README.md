@@ -23,7 +23,9 @@ published as a GitHub Release asset (G§6.2). The small run record `runs/<name>.
 | `build_dataset.py` | Unlabelled rows: idea, evidence from M6, dimension, features |
 | `label_with_ollama.py` | Draft labels with Qwen2.5 14B, checked in code, resume-safe |
 | `review_cli.py` | Hand-check in the terminal; writes `checked_by` |
-| `test_labelling.py` | Tests for the four files above: `python -m pytest jobs/finetune` |
+| `split.py` | Test set = the checked rows; their ideas and labelled-set ideas leave training |
+| `../../prompts/labeller@v1.yaml` | The versioned labeller prompt (note, example levels, retry note) |
+| `test_labelling.py` | Tests for the five files above: `python -m pytest jobs/finetune` |
 
 ## Setup (Member 2's PC: ROCm, RX 6700 XT)
 
@@ -66,27 +68,40 @@ competition features). Ollama must be serving `qwen2.5:14b-instruct-q4_K_M`.
 
 ```
 cd jobs/finetune
-python build_dataset.py --dsn "$KB_DATABASE_URL" --kb-url http://localhost:8002 \
-  --analyst-url http://localhost:8004 --n 400 --out data/raw.jsonl
-python label_with_ollama.py --in data/raw.jsonl --out data/labelled.jsonl   # ≈ 2 s/row
+export KB_DATABASE_URL=...          # read from the environment, never passed as an argument
+python build_dataset.py --kb-url http://localhost:8002 --analyst-url http://localhost:8004 \
+  --n 400 --out data/raw.jsonl      # --no-labelled-set only while eval/labelled/ doesn't exist
+python label_with_ollama.py --in data/raw.jsonl --out data/labelled.jsonl   # ≈ 6 s/row
 python review_cli.py --in data/labelled.jsonl --reviewer <github-login> --limit 35
+python split.py --labelled data/labelled.jsonl --checked data/checked.jsonl --out data/
 ```
 
 - `build_dataset.py`: ideas from kb cards (product pitches and complaint-derived ideas),
   3–8 evidence chunks from M6 `/search` with the idea's own card removed, about 15 % of rows
   with evidence retrieved for another idea (to teach low scores and abstention), dimensions
-  spread evenly, ideas in `eval/labelled/` excluded. Features come from `features.py`, which
-  the M9 scorers must use too.
-- `label_with_ollama.py`: the student's prompt plus the rubric anchors and three worked
-  examples. Ollama's JSON schema limits `evidence_ids` to the row's own ids; code then rounds
-  the score to 0.5 and turns a score without ids into an abstention (recorded in
-  `label_fixes`). Resume-safe; rows that fail twice go to `labelled.errors.jsonl` (delete
-  that file to retry them). Checked on the rubrics' own worked examples (levels 0, 1, 3, 4,
-  not shown to it): MAE 0.17, 24/24 within one point.
+  spread evenly. Ideas in `eval/labelled/` are excluded by card id or normalised title (the
+  run stops if the folder is missing, unless `--no-labelled-set`), and cards with the same
+  normalised title become one idea. Features come from `features.py`, which the M9 scorers
+  must use too; keywords match whole words (`go` is not `google`), `*` marks a stem.
+- `label_with_ollama.py`: the student's prompt plus the anchors of the row's own
+  `rubric_version` and the versioned labeller prompt (`prompts/labeller@v1.yaml`, stored on
+  each row as `labeller_prompt_version`). Ollama's JSON schema limits `evidence_ids` to the
+  row's own ids; code then rounds the score to 0.5 and turns a score without ids into an
+  abstention (recorded in `label_fixes`). An invalid answer is retried once with the error
+  added to the conversation; rows that fail twice go to `labelled.errors.jsonl` (delete
+  that file to retry them). Timeouts and HTTP errors are not written, so a rerun retries
+  those rows; 5 in a row stop the run. Resume-safe. Checked on the rubrics' own worked
+  examples (levels 0, 1, 3, 4, not shown to it): MAE 0.17, 24/24 within one point. On 12
+  real kb rows: 12/12 labelled, 5.6 s/row mean.
 - `review_cli.py`: shows anchors, idea, features, evidence and the draft; `a` accepts, `e`
   edits (it refuses ids outside the row's evidence and a score without ids). Writes
   `data/checked.jsonl` with `checked_by`, `draft_label` and `corrected`. Both members check
-  30–35 rows each; checked rows become the test set.
+  30–35 rows each.
+- `split.py`: the test set is exactly the checked rows (raw, human label) in `data/test.jsonl`;
+  every idea in it leaves training, all dimensions, and labelled-set ideas leave both sides.
+  Writes `data/train.jsonl` as chat rows, asserts no idea overlap, fails under 60 test rows
+  (G§6.1), and lists the (dimension, level) cells training has none of. Train with
+  `--exclude-ideas data/test.jsonl` as a second guard.
 - `python prompt.py data/<labelled>.jsonl` renders training rows with the anchors of each
   row's rubric (the smoke rows, `smoke@v0`, have none).
 
