@@ -41,6 +41,20 @@ REQUIRED = (
 
 
 Feats = dict[str, Any]
+EFFORT = yaml.safe_load(
+    (Path(__file__).resolve().parents[1] / "config" / "effort.yaml").read_text()
+)
+
+
+def _effort(components: list[str]) -> float:
+    """Hours of "name:SIZE" components, the way config/effort.yaml defines them."""
+    return sum(EFFORT["sizes"][c.rsplit(":", 1)[1]] for c in components) * EFFORT["overhead"]
+
+
+def _overlap(needed: list[str], to_learn: list[str]) -> float:
+    return 1.0 if not needed else 1 - len(to_learn) / len(needed)
+
+
 DIRECT = 0.75  # M7's competitor line, config/analyst.yaml `competitor_cosine`
 
 
@@ -75,23 +89,33 @@ FEATURE_RULES: dict[tuple[str, int], list[tuple[str, tuple[str, ...], Any]]] = {
             ),
         )
     ],
-    # Feasibility scores skills, compute and components; effort vs hours is M11's gate.
+    # Feasibility (decision 0008): the lowest level any criterion hits, so an example at level
+    # L needs the margin and skill counts of L or better.
     ("feasibility", 5): [
-        ("no skills_to_learn", ("skills_to_learn",), lambda f: len(f["skills_to_learn"]) == 0)
+        ("hours_margin >= 0.5", ("hours_margin",), lambda f: f["hours_margin"] >= 0.5),
+        ("no skills_to_learn", ("skills_to_learn",), lambda f: len(f["skills_to_learn"]) == 0),
     ],
     ("feasibility", 4): [
+        ("hours_margin >= 0.25", ("hours_margin",), lambda f: f["hours_margin"] >= 0.25),
         (
             "at most one skill to learn",
             ("skills_to_learn",),
             lambda f: len(f["skills_to_learn"]) <= 1,
-        )
+        ),
     ],
     ("feasibility", 3): [
+        ("hours_margin >= 0", ("hours_margin",), lambda f: f["hours_margin"] >= 0),
         (
             "at most two skills to learn",
             ("skills_to_learn",),
             lambda f: len(f["skills_to_learn"]) <= 2,
-        )
+        ),
+    ],
+    ("feasibility", 2): [
+        ("hours_margin >= 0 (effort fits)", ("hours_margin",), lambda f: f["hours_margin"] >= 0)
+    ],
+    ("feasibility", 1): [
+        ("hours_margin >= -0.5", ("hours_margin",), lambda f: f["hours_margin"] >= -0.5)
     ],
     ("demand_pain", 5): [
         (
@@ -126,12 +150,34 @@ _COUNT_MATCHES_SIMILARITY = (
 DIMENSION_RULES: dict[str, list[tuple[str, tuple[str, ...], Any]]] = {
     "competition": [_COUNT_MATCHES_SIMILARITY],
     "differentiation": [_COUNT_MATCHES_SIMILARITY],
-    # Decision 0008: effort against hours is the M11 gate's job, never a feasibility feature.
     "feasibility": [
         (
-            "no effort_hours or available_hours (decision 0008: the M11 gate checks effort)",
-            (),
-            lambda f: "effort_hours" not in f and "available_hours" not in f,
+            "hours_margin = 1 - effort_hours / available_hours",
+            ("hours_margin", "effort_hours", "available_hours"),
+            lambda f: (
+                abs(f["hours_margin"] - (1 - f["effort_hours"] / f["available_hours"])) <= 0.01
+            ),
+        ),
+        (
+            "effort_hours = sum of component sizes x overhead (config/effort.yaml)",
+            ("components", "effort_hours"),
+            lambda f: abs(_effort(f["components"]) - f["effort_hours"]) <= 0.05,
+        ),
+        (
+            "skills_to_learn within skills_needed; skill_overlap = 1 - to_learn / needed",
+            ("skills_needed", "skills_to_learn", "skill_overlap"),
+            lambda f: (
+                set(f["skills_to_learn"]) <= set(f["skills_needed"])
+                and abs(f["skill_overlap"] - _overlap(f["skills_needed"], f["skills_to_learn"]))
+                <= 0.01
+            ),
+        ),
+    ],
+    "learning": [
+        (
+            "skills_to_learn is empty exactly when skill_overlap is 1.0",
+            ("skills_to_learn", "skill_overlap"),
+            lambda f: (len(f["skills_to_learn"]) == 0) == (f["skill_overlap"] == 1.0),
         )
     ],
 }
@@ -148,7 +194,7 @@ def check_features(ex: dict[str, Any], where: str, dim: str) -> list[str]:
             continue
         try:
             passed = ok(feats)
-        except (TypeError, ValueError, ZeroDivisionError):
+        except (TypeError, ValueError, ZeroDivisionError, KeyError, IndexError):
             passed = False
         if not passed:
             errs.append(f"{where}: features break the level-{ex.get('level')} rule ({text})")
