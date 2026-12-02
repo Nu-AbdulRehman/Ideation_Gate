@@ -4,14 +4,15 @@ Plain LoRA in fp16 (no bitsandbytes, no 4-bit) with PEFT + TRL SFTTrainer. The s
 runs on ROCm (Member 2's PC) and CUDA (Kaggle/Colab fallback): PyTorch exposes both as "cuda".
 
 Loss is on the assistant turn only (prompt/completion format). A validation slice is split by
-idea, never by row, so no idea is in both train and validation (CLAUDE.md §1.13).
+idea, never by row, so no idea is in both train and validation. Hand-checked rows and every
+idea in --exclude-ideas (the test set, the labelled set) are refused (data.py, CLAUDE.md §1.13).
 
 Writes the adapter to <out>/adapter and a run record (settings, losses, VRAM, time) to
 <out>.json, which is committed; the weights in <out>/ are not.
 
   HSA_OVERRIDE_GFX_VERSION=10.3.0 python train.py --base <model> --data data/train.jsonl \
-      --out runs/2026-12-03
-  smoke: add --max-steps 20 --val-frac 0
+      --out runs/2026-12-03 --exclude-ideas data/test.jsonl
+  smoke: add --max-steps 20 --val-frac 0 --allow-checked
 """
 
 from __future__ import annotations
@@ -20,7 +21,6 @@ import argparse
 import json
 import math
 import platform
-import random
 import time
 from pathlib import Path
 from typing import Any
@@ -34,55 +34,23 @@ from peft import LoraConfig
 from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
 from trl import SFTConfig, SFTTrainer
 
+from data import check_lengths, idea_ids, load_rows, split_by_idea
+
 TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
-
-
-def load_rows(path: Path) -> list[dict[str, Any]]:
-    rows = [
-        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
-    ]
-    for r in rows:
-        roles = [m["role"] for m in r["messages"]]
-        if roles != ["system", "user", "assistant"]:
-            raise ValueError(f"{r.get('idea_id')}: expected system/user/assistant, got {roles}")
-        json.loads(r["messages"][-1]["content"])  # the target must itself be valid JSON
-    return rows
-
-
-def split_by_idea(
-    rows: list[dict[str, Any]], val_frac: float, seed: int
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    ideas = sorted({r["idea_id"] for r in rows})
-    random.Random(seed).shuffle(ideas)
-    if not 0 <= val_frac < 1:
-        raise ValueError(f"--val-frac must be in [0, 1), got {val_frac}")
-    n_val = round(len(ideas) * val_frac)
-    val_ideas = set(ideas[:n_val])
-    train = [r for r in rows if r["idea_id"] not in val_ideas]
-    val = [r for r in rows if r["idea_id"] in val_ideas]
-    if not train:
-        raise ValueError("no training rows left after the validation split")
-    if {r["idea_id"] for r in train} & {r["idea_id"] for r in val}:
-        raise AssertionError("an idea is in both train and validation (CLAUDE.md §1.13)")
-    return train, val
-
-
-def check_lengths(rows: list[dict[str, Any]], tok: Any, max_len: int) -> None:
-    """Fail rather than let truncation cut the JSON answer off a training target."""
-    too_long = []
-    for r in rows:
-        text = tok.apply_chat_template(r["messages"], tokenize=False)
-        n = len(tok(text, add_special_tokens=False).input_ids)
-        if n > max_len:
-            too_long.append(f"{r['idea_id']} ({n} tokens)")
-    if too_long:
-        raise SystemExit(f"rows longer than --max-len {max_len}: {', '.join(too_long)}")
 
 
 def to_prompt_completion(rows: list[dict[str, Any]]) -> Dataset:
     return Dataset.from_list(
         [{"prompt": r["messages"][:-1], "completion": r["messages"][-1:]} for r in rows]
     )
+
+
+def local_revision(base: Path) -> str | None:
+    """The HF commit of a `hf download --local-dir` copy, from its download metadata."""
+    meta = base / ".cache" / "huggingface" / "download" / "config.json.metadata"
+    if not meta.is_file():
+        return None
+    return meta.read_text(encoding="utf-8").splitlines()[0].strip() or None
 
 
 class LossLog(TrainerCallback):  # type: ignore[misc]
@@ -99,6 +67,8 @@ class LossLog(TrainerCallback):  # type: ignore[misc]
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", required=True, help="HF model id or local path")
+    ap.add_argument("--base-id", help="HF id to record when --base is a local path")
+    ap.add_argument("--base-revision", help="HF commit to record (read from a local download)")
     ap.add_argument("--data", required=True, type=Path, help="chat JSONL (G§6.1)")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--epochs", type=float, default=3)
@@ -109,8 +79,26 @@ def main() -> None:
     ap.add_argument("--max-len", type=int, default=2048)
     ap.add_argument("--val-frac", type=float, default=0.10)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--lora-r", type=int, default=16)
+    ap.add_argument("--lora-alpha", type=int, default=32)
+    ap.add_argument("--lora-dropout", type=float, default=0.05)
+    ap.add_argument("--warmup-ratio", type=float, default=0.03)
+    ap.add_argument(
+        "--exclude-ideas",
+        type=Path,
+        nargs="*",
+        default=[],
+        help="JSONL files whose idea_ids must not be trained on (test set, labelled set)",
+    )
+    ap.add_argument(
+        "--allow-checked",
+        action="store_true",
+        help="smoke run only: train on hand-written rows that carry checked_by",
+    )
     ap.add_argument("--fp32", action="store_true", help="fp32 base weights if fp16 gives NaN loss")
     args = ap.parse_args()
+    if Path(args.base).is_dir() and not args.base_id:
+        raise SystemExit("--base is a local path: pass --base-id (the HF id) for the run record")
 
     if torch.version.hip:
         # TRL's fused Triton log-prob kernel fails to compile for gfx1030 ("PassManager::run
@@ -126,7 +114,10 @@ def main() -> None:
     transformers.set_seed(args.seed)
 
     rows = load_rows(args.data)
-    train_rows, val_rows = split_by_idea(rows, args.val_frac, args.seed)
+    excluded = idea_ids(args.exclude_ideas)
+    train_rows, val_rows = split_by_idea(
+        rows, args.val_frac, args.seed, excluded, allow_checked=args.allow_checked
+    )
     train_ds = to_prompt_completion(train_rows)
     val_ds = to_prompt_completion(val_rows) if val_rows else None
 
@@ -136,9 +127,9 @@ def main() -> None:
     model = AutoModelForCausalLM.from_pretrained(args.base, dtype=dtype, device_map={"": 0})
 
     lora = LoraConfig(
-        r=16,
-        lora_alpha=32,
-        lora_dropout=0.05,
+        r=args.lora_r,
+        lora_alpha=args.lora_alpha,
+        lora_dropout=args.lora_dropout,
         target_modules=TARGET_MODULES,
         bias="none",
         task_type="CAUSAL_LM",
@@ -152,7 +143,7 @@ def main() -> None:
         gradient_accumulation_steps=args.accum,
         learning_rate=args.lr,
         lr_scheduler_type="cosine",
-        warmup_steps=0.03,  # transformers 5: a value < 1 is a ratio of the total steps
+        warmup_steps=args.warmup_ratio,  # transformers 5: a value < 1 is a ratio of the steps
         max_length=args.max_len,
         completion_only_loss=True,
         gradient_checkpointing=True,
@@ -181,14 +172,17 @@ def main() -> None:
     seconds = time.time() - t0
     final_eval = trainer.evaluate() if val_ds is not None else None
 
+    losses = [h["loss"] for h in log.history if "loss" in h]
+    if any(math.isnan(x) for x in losses):  # before saving: a NaN adapter must not be exported
+        raise SystemExit("NaN loss: rerun with --fp32")
     trainer.model.save_pretrained(args.out / "adapter")
     tok.save_pretrained(args.out / "adapter")
-
-    losses = [h["loss"] for h in log.history if "loss" in h]
-    if any(math.isnan(x) for x in losses):
-        raise SystemExit("NaN loss: rerun with --fp32")
     record = {
-        "base": args.base,
+        # The HF id and commit, never a local path (it would leak a home directory).
+        "base": args.base_id or args.base,
+        "base_revision": args.base_revision or local_revision(Path(args.base)),
+        "excluded_ideas": len(excluded),
+        "allow_checked": args.allow_checked,
         "data": str(args.data),
         "n_train_rows": len(train_rows),
         "n_val_rows": len(val_rows),
@@ -201,7 +195,7 @@ def main() -> None:
             "target_modules": TARGET_MODULES,
             "lr": args.lr,
             "scheduler": "cosine",
-            "warmup_ratio": 0.03,
+            "warmup_ratio": args.warmup_ratio,
             "epochs": args.epochs,
             "max_steps": args.max_steps,
             "batch": args.batch,
