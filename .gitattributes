@@ -1,0 +1,5 @@
+# Shell scripts and manifests run in Linux containers: keep LF everywhere.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+*.gz binary

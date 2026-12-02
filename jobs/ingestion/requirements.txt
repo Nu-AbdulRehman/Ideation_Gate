@@ -1,0 +1,12 @@
+# Runtime pins for the ingestion image (G§4.4). libs/ is installed from the repo (decision 0003).
+pydantic==2.14.4
+pydantic_core==2.50.5
+pydantic-settings==2.16.3
+httpx==0.29.0
+psycopg[binary]==3.3.9
+psycopg-binary==3.3.9
+fastembed==0.9.1
+onnxruntime==1.32.0
+numpy==2.5.5
+prometheus-client==0.26.0
+fastapi==0.165.0

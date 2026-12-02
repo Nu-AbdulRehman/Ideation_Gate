@@ -1,0 +1,45 @@
+# M5 Tool Layer: the only pod with internet egress (label egress: internet, netpol/).
+apiVersion: v1
+kind: Service
+metadata: { name: tools, labels: { app: tools } }
+spec:
+  selector: { app: tools }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: tools, labels: { app: tools } }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: tools } }
+  template:
+    metadata: { labels: { app: tools, egress: internet } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001 }
+      containers:
+        - name: tools
+          image: ideagate/tools:unset
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          env:
+            - name: GITHUB_TOKEN
+              valueFrom: { secretKeyRef: { name: source-keys, key: GITHUB_TOKEN, optional: true } }
+            - name: PRODUCTHUNT_TOKEN
+              valueFrom: { secretKeyRef: { name: source-keys, key: PRODUCTHUNT_TOKEN, optional: true } }
+            - name: GROQ_API_KEY
+              valueFrom: { secretKeyRef: { name: llm-keys, key: GROQ_API_KEY, optional: true } }
+          volumeMounts:
+            - { name: config, mountPath: /etc/ideagate, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: config, configMap: { name: ideagate-config } }
+        - { name: tmp, emptyDir: {} }
