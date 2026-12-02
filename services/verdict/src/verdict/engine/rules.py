@@ -102,6 +102,18 @@ class VerdictConfig(_Cfg):
                 raise ValueError(f"preset {goal!r} weights sum to {sum(weights)}, not 100")
         return v
 
+    @model_validator(mode="after")
+    def _perturbed_weights_stay_valid(self) -> VerdictConfig:
+        # Sensitivity scales one weight by (1 + weight_delta) and takes the difference from the
+        # others; above 100 the others would go negative.
+        top = max(max(ws) for ws in self.presets.values())
+        if top * (1 + self.sensitivity.weight_delta) > HUNDRED:
+            raise ValueError(
+                f"a weight of {top} x (1 + {self.sensitivity.weight_delta}) is over 100; "
+                "lower the weight or sensitivity.weight_delta"
+            )
+        return self
+
     def weights_for(self, goal: Goal) -> dict[Dimension, Decimal]:
         return dict(zip(DIMENSIONS, self.presets[goal], strict=True))
 
