@@ -94,7 +94,7 @@ def test_feasibility_features_use_the_profile() -> None:
     idea = {"title": "Android app", "summary": "uses machine learning and docker"}
     prof = {"skills": ["docker"], "hours_per_week": 10, "weeks_available": 8, "compute": "laptop"}
     f = feats.compute("feasibility", idea, [], {}, prof)
-    assert f["available_hours"] == 80
+    assert "available_hours" not in f  # effort vs hours is the M11 gate's (decision 0008)
     assert set(f["skills_to_learn"]) == {"android", "machine learning"}
     assert f["skill_overlap"] == pytest.approx(0.33)
 
@@ -594,3 +594,26 @@ def test_split_cli_reads_one_checked_file_per_reviewer(tmp_path: Path) -> None:
     )
     test = (tmp_path / "test.jsonl").read_text().splitlines()
     assert {json.loads(x)["checked_by"] for x in test} == {"a", "b"}
+
+
+@pytest.mark.parametrize("dim", bd.DIMENSIONS)
+def test_features_match_the_rubric_features_list(dim: str) -> None:
+    # The scorer's FEATURES line must carry what its rubric's anchors refer to, and nothing
+    # the rubric says to ignore (the missing effort_hours showed up only on the real data).
+    analyst = {
+        "n_competitors": 1,
+        "max_similarity": 0.8,
+        "nearest_product": {"name": "X"},
+        "niche_label": "flat",
+        "trend_growth": 0.0,
+    }
+    prof = {
+        "skills": [],
+        "hours_per_week": 1,
+        "weeks_available": 1,
+        "compute": "laptop",
+        "goal": "portfolio",
+        "interests": [],
+    }
+    got = set(feats.compute(dim, {"title": "t", "summary": "s"}, [], analyst, prof))
+    assert got == set(RUBRICS[f"{dim}@v1"]["features"])

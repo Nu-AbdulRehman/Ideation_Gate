@@ -212,9 +212,8 @@ def compute(
         return {**competition, "gap_mentions": counts["complaint_count"]}
     sk = skills(idea, profile)
     if dimension == "feasibility":
-        hours = float(profile.get("hours_per_week", 0)) * float(profile.get("weeks_available", 0))
+        # No hours: effort against hours is the M11 gate's job (decision 0008).
         return {
-            "available_hours": round(hours),
             "skill_overlap": sk["skill_overlap"],
             "skills_to_learn": sk["skills_to_learn"],
             "profile_compute": profile.get("compute"),
