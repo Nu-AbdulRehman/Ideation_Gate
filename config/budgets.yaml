@@ -1,0 +1,14 @@
+# Per-run budgets (G§7, CLAUDE.md §1.10). Enforced in M3 (steps, tokens, cost) and M5
+# (pages, LLM calls). Starting values, ASSUMED until measured on real runs; changing them
+# needs a note in docs/decisions/.
+version: b1
+
+per_run:
+  max_steps: 80
+  max_tokens: 120000
+  max_pages: 40          # M5 /fetch calls carrying this run_id
+  max_llm_calls: 60      # M5 /llm calls carrying this run_id
+  max_cost_usd: 0.10
+
+# A deep search (on-demand scout) whose estimate exceeds this asks the user first (U4).
+approval_over_pages: 20

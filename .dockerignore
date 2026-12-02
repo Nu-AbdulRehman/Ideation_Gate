@@ -1,0 +1,15 @@
+# Root build context (decision 0003): send only what images need.
+**
+!libs/contracts/**
+!libs/common/**
+!libs/pyproject.toml
+!services/**
+!jobs/**
+!config/**
+!rubrics/**
+!prompts/**
+**/tests/**
+**/__pycache__/**
+**/*.pyc
+**/node_modules/**
+**/.venv*/**

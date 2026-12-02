@@ -1,0 +1,55 @@
+# Base for every cluster (G§9). Render with scripts/deploy.sh, which passes
+# --load-restrictor LoadRestrictionsNone so config/*.yaml (repo root) is the single source
+# of the ConfigMaps, and replaces the `unset` image tags with a commit SHA (never latest).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: idea-validator
+labels:
+  - pairs: { app.kubernetes.io/part-of: ideagate }
+    includeSelectors: false
+resources:
+  - platform/namespace.yaml
+  - platform/postgres.yaml
+  - platform/redis.yaml
+  - platform/ingress.yaml
+  - platform/hpa.yaml
+  - services/tools.yaml
+  - services/kb.yaml
+  - services/scouts.yaml
+  - services/analyst.yaml
+  - services/gateway.yaml
+  - services/agentops.yaml
+  - services/ui.yaml
+  - jobs/cronjobs.yaml
+  - netpol/egress.yaml
+  - netpol/ingress.yaml
+configMapGenerator:
+  - name: ideagate-config          # mounted at /etc/ideagate; a change rolls the pods
+    files:
+      - ../../config/sources.yaml
+      - ../../config/models.yaml
+      - ../../config/budgets.yaml
+      - ../../config/analyst.yaml
+  - name: postgres-init
+    files: [../../infra/postgres/init.sql]
+  - name: endpoints                 # Service DNS names, never localhost (CLAUDE.md §1.19)
+    literals:
+      - REDIS_URL=redis://redis:6379/0
+      - TOOLS_URL=http://tools:8000
+      - KB_URL=http://kb:8000
+      - ANALYST_URL=http://analyst:8000
+      - AGENTOPS_URL=http://agentops:8000
+      - ORCHESTRATOR_URL=http://orchestrator:8000
+      - CRITIC_URL=http://critic:8000
+      - SOURCES_CONFIG=/etc/ideagate/sources.yaml
+      - MODELS_CONFIG=/etc/ideagate/models.yaml
+      - BUDGETS_CONFIG=/etc/ideagate/budgets.yaml
+      - LOG_LEVEL=INFO
+      # gateway (M1/M2): versions in every verdict cache key (CLAUDE.md §1.11)
+      - RUBRIC_SET_VERSION=r1
+      - WEIGHTS_VERSION=w1
+      - ENGINE_VERSION=m11@v1
+      - RATE_USER_PER_MIN=120
+      - RATE_IP_PER_MIN=300
+      - RATE_RUNS_PER_MIN=6
+      - COOKIE_SECURE=false

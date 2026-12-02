@@ -1,0 +1,8 @@
+# CI and local tooling (G§8.1). Service runtime pins live in each service's requirements.txt.
+ruff==0.17.6
+mypy==2.4.1
+pytest==9.2.0
+pytest-asyncio==1.5.0
+respx==0.23.1
+fakeredis==2.41.0
+types-PyYAML==6.0.12.20261122
