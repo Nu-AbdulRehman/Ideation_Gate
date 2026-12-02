@@ -149,7 +149,7 @@ def test_wrong_types_are_reported_not_crashing(
         # The two problems the review found by hand: a level-4 competition example below the
         # direct-competitor line, and a level-5 risk example that stores names.
         ("competition", 5, {"max_similarity": 0.7}, "max_similarity < 0.6"),
-        ("competition", 4, {"n_competitors": 3}, "n_competitors <= 2"),
+        ("competition", 4, {"n_competitors": 3}, "1-2 direct ones"),
         ("risk", 5, {"personal_data_kinds": ["name"]}, "no personal data"),
         ("feasibility", 4, {"effort_hours": 160, "available_hours": 200}, "75% of hours"),
         ("demand_pain", 5, {"trend_growth": 0.1}, "trend_growth > 0.2"),
@@ -165,3 +165,41 @@ def test_example_features_must_fit_their_anchor(
     )
     errs = check_dir(root)
     assert any(message in e and f"level-{level}" in e for e in errs), errs
+
+
+@pytest.mark.parametrize(
+    ("file", "level", "features"),
+    [
+        # Re-review of #25: the first competition-4 rule let both of these through.
+        ("competition", 4, {"n_competitors": 1, "max_similarity": 0.71}),  # the old example
+        ("competition", 4, {"n_competitors": 0, "max_similarity": 0.9}),
+        # Two competitors are impossible when the closest product is under M7's 0.75 line.
+        ("differentiation", 5, {"n_competitors": 2, "max_similarity": 0.62}),
+    ],
+)
+def test_competitor_count_must_agree_with_similarity(
+    tmp_path: Path, file: str, level: int, features: dict[str, Any]
+) -> None:
+    root = _copy(tmp_path)
+    _edit(
+        root / f"{file}@v1.yaml", lambda d: _first(d, level)["input"]["features"].update(features)
+    )
+    assert any(f"level-{level}" in e for e in check_dir(root))
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda d: _first(d, 3).__setitem__("input", "not a mapping"), "must be mappings"),
+        (lambda d: _first(d, 3).__setitem__("expected", ["x"]), "must be mappings"),
+        (lambda d: _first(d, 3).__setitem__("level", [3]), "levels must be 0-5"),
+        (lambda d: d["examples"].append({**_first(d, 3), "level": 7}), "levels must be 0-5"),
+    ],
+)
+def test_bad_example_shapes_are_reported_not_crashing(
+    tmp_path: Path, change: Any, message: str
+) -> None:
+    root = _copy(tmp_path)
+    _edit(root / "demand_pain@v1.yaml", change)
+    errs = check_dir(root)
+    assert any(message in e for e in errs), errs

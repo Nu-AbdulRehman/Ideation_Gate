@@ -41,6 +41,7 @@ REQUIRED = (
 
 
 Feats = dict[str, Any]
+DIRECT = 0.75  # M7's competitor line, config/analyst.yaml `competitor_cosine`
 
 
 def _ratio(f: Feats) -> float:
@@ -59,9 +60,12 @@ FEATURE_RULES: dict[tuple[str, int], list[tuple[str, tuple[str, ...], Any]]] = {
     ],
     ("competition", 4): [
         (
-            "n_competitors <= 2 and max_similarity >= 0.6",
+            "no direct competitor but similarity 0.6-0.75, or 1-2 direct ones (>= 0.75)",
             ("n_competitors", "max_similarity"),
-            lambda f: f["n_competitors"] <= 2 and f["max_similarity"] >= 0.6,
+            lambda f: (
+                (f["n_competitors"] == 0 and 0.6 <= f["max_similarity"] < DIRECT)
+                or (1 <= f["n_competitors"] <= 2 and f["max_similarity"] >= DIRECT)
+            ),
         )
     ],
     ("risk", 5): [
@@ -107,12 +111,26 @@ FEATURE_RULES: dict[tuple[str, int], list[tuple[str, tuple[str, ...], Any]]] = {
 }
 
 
+# Rules for every level of a dimension. M7 counts a competitor at cosine >= 0.75
+# (config/analyst.yaml competitor_cosine), so the two features must agree.
+_COUNT_MATCHES_SIMILARITY = (
+    "n_competitors > 0 exactly when max_similarity >= 0.75 (M7 competitor_cosine)",
+    ("n_competitors", "max_similarity"),
+    lambda f: (f["n_competitors"] > 0) == (f["max_similarity"] >= DIRECT),
+)
+DIMENSION_RULES: dict[str, list[tuple[str, tuple[str, ...], Any]]] = {
+    "competition": [_COUNT_MATCHES_SIMILARITY],
+    "differentiation": [_COUNT_MATCHES_SIMILARITY],
+}
+
+
 def check_features(ex: dict[str, Any], where: str, dim: str) -> list[str]:
     feats = (ex.get("input") or {}).get("features") or {}
     if not isinstance(feats, dict):
         return [f"{where}: input.features must be a mapping"]
     errs = []
-    for text, keys, ok in FEATURE_RULES.get((dim, ex.get("level")), []):  # type: ignore[arg-type]
+    rules = FEATURE_RULES.get((dim, ex.get("level")), [])  # type: ignore[arg-type]
+    for text, keys, ok in [*rules, *DIMENSION_RULES.get(dim, [])]:
         if any(feats.get(k) is None for k in keys):
             continue
         try:
@@ -120,7 +138,7 @@ def check_features(ex: dict[str, Any], where: str, dim: str) -> list[str]:
         except (TypeError, ValueError, ZeroDivisionError):
             passed = False
         if not passed:
-            errs.append(f"{where}: features break the level-{ex.get('level')} anchor ({text})")
+            errs.append(f"{where}: features break the level-{ex.get('level')} rule ({text})")
     return errs
 
 
@@ -219,6 +237,13 @@ def check_file(path: Path) -> list[str]:
     examples = doc["examples"] or []
     if not isinstance(examples, list) or not all(isinstance(ex, dict) for ex in examples):
         return [*errs, f"{path.name}: examples must be a list of mappings"]
+    bad = [
+        ex.get("level")
+        for ex in examples
+        if isinstance(ex.get("level"), (list, dict)) or ex.get("level") not in (*LEVELS, "abstain")
+    ]
+    if bad:
+        return [*errs, f"{path.name}: example levels must be 0-5 or 'abstain', got {bad}"]
     have = {ex.get("level") for ex in examples}
     for want in (*LEVELS, "abstain"):
         if want not in have:
@@ -227,7 +252,9 @@ def check_file(path: Path) -> list[str]:
     for n, ex in enumerate(examples):
         where = f"{path.name} example {n} (level {ex.get('level')})"
         errs += check_example(ex, where, dim)
-        for e in (ex.get("input") or {}).get("evidence") or []:
+        inp = ex.get("input")
+        evidence = inp.get("evidence") if isinstance(inp, dict) else None
+        for e in evidence if isinstance(evidence, list) else []:
             if not isinstance(e, dict) or not e.get("id"):
                 continue  # already reported by check_example
             if e["id"] in seen:
