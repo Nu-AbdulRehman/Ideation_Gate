@@ -11,4 +11,4 @@ ignore = ["RUF001", "RUF002", "RUF003"]  # § and other non-ASCII in docstrings 
 "**/tests/**" = ["B011"]
 
 [lint.isort]
-known-first-party = ["contracts", "common"]
+known-first-party = ["contracts", "common", "tools", "scouts", "kb", "ingestion", "analyst", "gateway", "agentops", "evaluation"]
