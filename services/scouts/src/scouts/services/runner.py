@@ -43,6 +43,7 @@ async def run_source(
     max_pages: int,
     query: str | None = None,
     since_ts: int | None = None,
+    per_month_pages: int | None = None,
 ) -> RunSummary:
     run_id = f"scout-{source}-{uuid.uuid4().hex[:10]}"
     await repo.start_run(run_id, source)
@@ -52,7 +53,8 @@ async def run_source(
     error: str | None = None
     last_cursor: dict[str, Any] = cursor
     try:
-        args = ScanArgs(max_pages=max_pages, cursor=cursor, query=query, since_ts=since_ts)
+        args = ScanArgs(max_pages=max_pages, cursor=cursor, query=query, since_ts=since_ts,
+                        per_month_pages=per_month_pages)
         async for page in SCANNERS[source](tools, args, cfg):
             seen += len(page.items)
             added += await repo.upsert(page.items)
