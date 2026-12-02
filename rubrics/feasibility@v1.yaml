@@ -1,0 +1,90 @@
+# Rubric (G§10). Versioned: never edit in place; a change is a new file @v2 plus a new evaluation (CLAUDE.md §1.12).
+dimension: feasibility
+version: 1
+id: feasibility@v1
+scale: 0-5        # steps of 0.5; null = abstain
+direction: "higher is better for the student (D§5.1: fits the student's hours, skills and compute with margin)"
+scorer: feasibility_learning   # M9 Feasibility-for-this-student scorer
+# M11 feasibility gate (D§5.2): effort_hours > available_hours is NO-GO whatever this score is.
+# effort_hours = sum of component sizes (S 8 h, M 20 h, L 45 h, XL 90 h) x 1.3; available = h/week x weeks x team.
+
+anchors:
+  5: "Effort is at most 50% of available hours, the student already has 80%+ of the needed skills, the compute fits the profile, and the evidence shows the parts are standard (libraries, examples)."
+  4: "Effort is at most 75% of available hours, most skills are known, and one new skill is needed that the evidence shows is learnable."
+  3: "Effort fits with little margin (75-100% of hours), or two new skills or one moderately hard component are needed."
+  2: "Effort fits on paper, but a critical component is unproven for this student or depends on access they may not get (an API, a dataset, hardware), or the compute is marginal."
+  1: "Effort exceeds the hours by up to 50%, or it needs compute or hardware the profile does not have."
+  0: "Effort is far beyond the hours (more than 1.5x) or it needs resources no student team has (regulated licences, fleets of hardware, years of data)."
+
+guidance:
+  - "Use the computed effort_hours and available_hours; do not re-estimate them. The score adds skills, compute and component risk."
+  - "Evidence should show how hard the components are (example repos, other builders' reports), not just that the idea exists."
+  - "skill_overlap is the share of needed skills already in profile.skills."
+  - "No evidence about the components or build difficulty: abstain."
+
+features: [effort_hours, available_hours, skill_overlap, compute_need, profile_compute]
+output_schema: {score: "0-5 step 0.5 or null", confidence: "0-1", evidence_ids: "ids from EVIDENCE", reason: "one sentence citing the ids"}
+
+examples:
+  - level: 5
+    input:
+      idea: "LabSlot: booking app for shared lab instruments"
+      profile: {skills: [python, django, react], hours_per_week: 10, weeks_available: 12, team_size: 2, compute: laptop}
+      features: {effort_hours: 94, available_hours: 240, skill_overlap: 0.9, compute_need: laptop, profile_compute: laptop}
+      evidence:
+        - {id: "ex_fe5#c0", source: github, quote: "Open-source calendar booking backend in Django, MIT licence"}
+        - {id: "ex_fe5#c1", source: hackernews, quote: "Built a lab booking prototype in a weekend with a calendar library"}
+    expected: {score: 5, confidence: 0.75, evidence_ids: ["ex_fe5#c0", "ex_fe5#c1"], reason: "Effort is under 40% of the hours with known skills and standard open-source parts."}
+  - level: 4
+    input:
+      idea: "TutorMatch Urdu: tutor marketplace with search and booking"
+      profile: {skills: [python, react], hours_per_week: 10, weeks_available: 10, team_size: 2, compute: laptop}
+      features: {effort_hours: 140, available_hours: 200, skill_overlap: 0.75, compute_need: laptop, profile_compute: laptop}
+      evidence:
+        - {id: "ex_fe4#c0", source: github, quote: "Marketplace starter kit with listings, search and Stripe payments"}
+        - {id: "ex_fe4#c1", source: reddit, quote: "Learned payments integration in a week following the docs"}
+    expected: {score: 4, confidence: 0.65, evidence_ids: ["ex_fe4#c0", "ex_fe4#c1"], reason: "Effort is 70% of the hours with a starter kit; payments is the one new skill and is learnable."}
+  - level: 3
+    input:
+      idea: "InvoiceChaser: payment reminders with bank reconciliation"
+      profile: {skills: [python], hours_per_week: 8, weeks_available: 12, team_size: 1, compute: laptop}
+      features: {effort_hours: 88, available_hours: 96, skill_overlap: 0.6, compute_need: laptop, profile_compute: laptop}
+      evidence:
+        - {id: "ex_fe3#c0", source: github, quote: "Email reminder scheduling is a few hundred lines with Celery"}
+        - {id: "ex_fe3#c1", source: reddit, quote: "Bank statement parsing took us much longer than planned"}
+    expected: {score: 3, confidence: 0.6, evidence_ids: ["ex_fe3#c0", "ex_fe3#c1"], reason: "Effort uses over 90% of the hours and bank parsing is a moderately hard component."}
+  - level: 2
+    input:
+      idea: "PriceWatch PK: price comparison across Pakistani e-commerce sites"
+      profile: {skills: [python, react], hours_per_week: 10, weeks_available: 12, team_size: 2, compute: laptop}
+      features: {effort_hours: 180, available_hours: 240, skill_overlap: 0.7, compute_need: laptop, profile_compute: laptop}
+      evidence:
+        - {id: "ex_fe2#c0", source: reddit, quote: "None of the big local stores offer a public product API"}
+        - {id: "ex_fe2#c1", source: hackernews, quote: "Our price tracker died when the stores blocked our requests"}
+    expected: {score: 2, confidence: 0.6, evidence_ids: ["ex_fe2#c0", "ex_fe2#c1"], reason: "Hours fit on paper but the critical data source has no API and access is unreliable."}
+  - level: 1
+    input:
+      idea: "SignSense: real-time sign-language translation from video"
+      profile: {skills: [python], hours_per_week: 10, weeks_available: 10, team_size: 2, compute: laptop}
+      features: {effort_hours: 260, available_hours: 200, skill_overlap: 0.4, compute_need: gpu_training, profile_compute: laptop}
+      evidence:
+        - {id: "ex_fe1#c0", source: github, quote: "Training our sign model took 40 GPU-hours on an A100"}
+        - {id: "ex_fe1#c1", source: hackernews, quote: "Collecting labelled sign videos was the hardest part"}
+    expected: {score: 1, confidence: 0.7, evidence_ids: ["ex_fe1#c0", "ex_fe1#c1"], reason: "Effort is 30% over the hours and training needs GPU compute the profile lacks."}
+  - level: 0
+    input:
+      idea: "SelfDrivingRickshaw: autonomous rickshaw for campus transport"
+      profile: {skills: [python], hours_per_week: 10, weeks_available: 12, team_size: 1, compute: laptop}
+      features: {effort_hours: 4000, available_hours: 120, skill_overlap: 0.2, compute_need: hardware_fleet, profile_compute: laptop}
+      evidence:
+        - {id: "ex_fe0#c0", source: hackernews, quote: "Autonomy stacks need lidar, safety cases and years of testing"}
+        - {id: "ex_fe0#c1", source: reddit, quote: "Our uni robotics team spent 2 years getting a golf cart to follow a line"}
+    expected: {score: 0, confidence: 0.85, evidence_ids: ["ex_fe0#c0", "ex_fe0#c1"], reason: "Effort is over 30 times the hours and needs hardware and safety work beyond any student team."}
+  - level: abstain
+    input:
+      idea: "QuantumNotes: note-taking app"
+      profile: {skills: [python], hours_per_week: 10, weeks_available: 12, team_size: 1, compute: laptop}
+      features: {effort_hours: 60, available_hours: 120, skill_overlap: null, compute_need: null, profile_compute: laptop}
+      evidence:
+        - {id: "ex_fex#c0", source: producthunt, quote: "Loved the onboarding colours"}
+    expected: {score: null, confidence: 0.1, evidence_ids: [], reason: "No evidence about the components or build difficulty, so the scorer abstains."}

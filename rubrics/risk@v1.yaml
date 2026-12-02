@@ -1,0 +1,83 @@
+# Rubric (G§10). Versioned: never edit in place; a change is a new file @v2 plus a new evaluation (CLAUDE.md §1.12).
+dimension: risk
+version: 1
+id: risk@v1
+scale: 0-5        # steps of 0.5; null = abstain
+direction: "higher is better for the student, so 5 means LOW risk (D§5.1: no legal, privacy, safety or platform-dependency concern)"
+scorer: risk   # M9 Risk scorer
+# The scorer also returns risk_flags[{flag, evidence_ids, note}] with flag in
+# {legal, privacy, safety, platform_tos, regulated_domain}. A legal or safety flag fails the
+# M11 risk gate (D§5.2) whatever this score is; this score covers the remaining risk level.
+
+anchors:
+  5: "No risk flags: public or non-personal data, no regulated domain, and no dependency on a single platform's terms or API."
+  4: "Minor risk: basic personal data (names, emails) handled with standard practice, or one stable official API dependency."
+  3: "Moderate, mitigable risk: some sensitive data, or dependence on one platform whose terms or API could change; the evidence shows a known mitigation."
+  2: "Significant risk: a regulated domain (health, finance, children) or use of a platform against the spirit of its terms; needs serious mitigation."
+  1: "Severe risk: biometric, health or financial records without a clear legal basis, or likely legal exposure; expect a legal or privacy flag."
+  0: "A clear legal or safety blocker: the idea is unlawful, endangers people, or cannot run without breaking a law or platform ban."
+
+guidance:
+  - "Every risk flag cites evidence ids; a flag without evidence is not raised."
+  - "Score 0-1 normally comes with a legal or safety flag; say which in the reason."
+  - "Platform dependency counts only if the evidence shows the platform restricts or changes access."
+  - "No evidence about data, regulation or platforms: abstain (do not assume the idea is safe)."
+
+features: [regulated_keyword_hits, platform_dependency_count, personal_data_kinds]
+output_schema: {score: "0-5 step 0.5 or null", confidence: "0-1", evidence_ids: "ids from EVIDENCE", reason: "one sentence citing the ids", risk_flags: "list of {flag, evidence_ids, note}"}
+
+examples:
+  - level: 5
+    input:
+      idea: "LabSlot: booking app for shared lab instruments"
+      features: {regulated_keyword_hits: 0, platform_dependency_count: 0, personal_data_kinds: [name]}
+      evidence:
+        - {id: "ex_ri5#c0", source: reddit, quote: "Booking data is just names and time slots, nothing sensitive"}
+    expected: {score: 5, confidence: 0.7, evidence_ids: ["ex_ri5#c0"], reason: "Only names and time slots, no regulated domain or platform dependency.", risk_flags: []}
+  - level: 4
+    input:
+      idea: "GitDigest Pro: weekly repo summaries using the GitHub REST API"
+      features: {regulated_keyword_hits: 0, platform_dependency_count: 1, personal_data_kinds: [email]}
+      evidence:
+        - {id: "ex_ri4#c0", source: github, quote: "The REST API is versioned and stable, with documented rate limits"}
+        - {id: "ex_ri4#c1", source: hackernews, quote: "We only store the user's email for the digest"}
+    expected: {score: 4, confidence: 0.65, evidence_ids: ["ex_ri4#c0", "ex_ri4#c1"], reason: "One stable official API and only emails stored.", risk_flags: []}
+  - level: 3
+    input:
+      idea: "InvoiceChaser: payment reminders that link to card payments"
+      features: {regulated_keyword_hits: 1, platform_dependency_count: 1, personal_data_kinds: [email, payment]}
+      evidence:
+        - {id: "ex_ri3#c0", source: reddit, quote: "Handling client card details means PCI rules if you store cards"}
+        - {id: "ex_ri3#c1", source: hackernews, quote: "Use a payment processor and you never touch card data"}
+    expected: {score: 3, confidence: 0.6, evidence_ids: ["ex_ri3#c0", "ex_ri3#c1"], reason: "Payment compliance risk is real but avoided by delegating cards to a processor.", risk_flags: [{flag: regulated_domain, evidence_ids: ["ex_ri3#c0"], note: "card payments"}]}
+  - level: 2
+    input:
+      idea: "MoodLog Teens: mental-health journal app for school students"
+      features: {regulated_keyword_hits: 3, platform_dependency_count: 0, personal_data_kinds: [health, minors]}
+      evidence:
+        - {id: "ex_ri2#c0", source: hackernews, quote: "Apps for under-16s need parental consent under most privacy laws"}
+        - {id: "ex_ri2#c1", source: reddit, quote: "Storing mental-health notes makes you responsible for health data"}
+    expected: {score: 2, confidence: 0.65, evidence_ids: ["ex_ri2#c0", "ex_ri2#c1"], reason: "Health data about minors is a regulated domain needing consent and strong safeguards.", risk_flags: [{flag: regulated_domain, evidence_ids: ["ex_ri2#c1"], note: "health data"}, {flag: privacy, evidence_ids: ["ex_ri2#c0"], note: "minors' data"}]}
+  - level: 1
+    input:
+      idea: "FaceAttend: attendance by face recognition from classroom CCTV"
+      features: {regulated_keyword_hits: 2, platform_dependency_count: 0, personal_data_kinds: [biometric, minors]}
+      evidence:
+        - {id: "ex_ri1#c0", source: reddit, quote: "Students protested when the university tried face tracking without consent"}
+        - {id: "ex_ri1#c1", source: hackernews, quote: "Biometric data laws make storing student faces a legal minefield"}
+    expected: {score: 1, confidence: 0.75, evidence_ids: ["ex_ri1#c0", "ex_ri1#c1"], reason: "Biometric data without consent creates likely legal exposure.", risk_flags: [{flag: legal, evidence_ids: ["ex_ri1#c1"], note: "biometric data law"}, {flag: privacy, evidence_ids: ["ex_ri1#c0"], note: "no consent"}]}
+  - level: 0
+    input:
+      idea: "DroneDrop: drone delivery over the city without flight permits"
+      features: {regulated_keyword_hits: 4, platform_dependency_count: 0, personal_data_kinds: []}
+      evidence:
+        - {id: "ex_ri0#c0", source: hackernews, quote: "Flying delivery drones over people without a permit is illegal here"}
+        - {id: "ex_ri0#c1", source: reddit, quote: "A falling 5 kg drone can seriously injure someone"}
+    expected: {score: 0, confidence: 0.85, evidence_ids: ["ex_ri0#c0", "ex_ri0#c1"], reason: "Unpermitted flights over people are unlawful and unsafe.", risk_flags: [{flag: legal, evidence_ids: ["ex_ri0#c0"], note: "no flight permit"}, {flag: safety, evidence_ids: ["ex_ri0#c1"], note: "injury risk"}]}
+  - level: abstain
+    input:
+      idea: "NoteSwap: marketplace to sell lecture notes"
+      features: {regulated_keyword_hits: 0, platform_dependency_count: 0, personal_data_kinds: []}
+      evidence:
+        - {id: "ex_rix#c0", source: producthunt, quote: "Clean landing page"}
+    expected: {score: null, confidence: 0.1, evidence_ids: [], reason: "No evidence about data, regulation or platforms, so the scorer abstains.", risk_flags: []}

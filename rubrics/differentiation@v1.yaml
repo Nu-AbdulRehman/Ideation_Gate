@@ -1,0 +1,83 @@
+# Rubric (G§10). Versioned: never edit in place; a change is a new file @v2 plus a new evaluation (CLAUDE.md §1.12).
+dimension: differentiation
+version: 1
+id: differentiation@v1
+scale: 0-5        # steps of 0.5; null = abstain
+direction: "higher is better for the student (D§5.1: a clear gap that existing products do not address)"
+scorer: competition_differentiation   # M9 Competition & Differentiation scorer
+# M11 duplicate gate (D§5.2): a same-user clone passes only if this score is 3 or more.
+
+anchors:
+  5: "A clear gap that no product in the knowledge base addresses, users explicitly ask for it in 3+ sources, and it is hard to copy quickly (data, integration or domain access)."
+  4: "A clear gap that users ask for and no product in the knowledge base addresses, but an incumbent could copy it easily."
+  3: "A meaningful angle (segment, locale, integration or workflow) backed by at least one complaint about existing products."
+  2: "A minor angle (UI, price, platform) with weak evidence that users care."
+  1: "Near-identical to an existing product; the difference is cosmetic."
+  0: "Same core features for the same customer as an existing product (a clone), with no stated difference."
+
+guidance:
+  - "The gap must come from evidence (complaints about existing products, unanswered requests), not from the idea pitch."
+  - "Compare against the competitor cards the Competition scorer found; name the product the idea differs from."
+  - "Score 3 is the duplicate-gate line: give 3+ only when a complaint about the existing product supports the angle."
+  - "No evidence about existing products or user requests: abstain."
+
+features: [n_competitors, max_similarity, nearest_product, gap_mentions]
+output_schema: {score: "0-5 step 0.5 or null", confidence: "0-1", evidence_ids: "ids from EVIDENCE", reason: "one sentence citing the ids"}
+
+examples:
+  - level: 5
+    input:
+      idea: "LabSlot: instrument booking that reads instrument usage logs to show real availability"
+      features: {n_competitors: 2, max_similarity: 0.62, nearest_product: "RoomBook", gap_mentions: 4}
+      evidence:
+        - {id: "ex_di5#c0", source: reddit, quote: "Booking tools don't know if the machine is actually free, only if it's booked"}
+        - {id: "ex_di5#c1", source: hackernews, quote: "I'd pay for something that reads the instrument's own logs"}
+        - {id: "ex_di5#c2", source: github, quote: "Feature request: integrate with microscope vendor logs (open since 2022)"}
+        - {id: "ex_di5#c3", source: producthunt, quote: "RoomBook: meeting room booking, calendar only"}
+    expected: {score: 5, confidence: 0.7, evidence_ids: ["ex_di5#c0", "ex_di5#c1", "ex_di5#c2", "ex_di5#c3"], reason: "Three sources ask for usage-log awareness that calendar-only tools lack, and vendor-log integration is hard to copy."}
+  - level: 4
+    input:
+      idea: "InvoiceChaser Solo: reminders with WhatsApp follow-ups for solo designers in Pakistan"
+      features: {n_competitors: 3, max_similarity: 0.78, nearest_product: "PayNudge", gap_mentions: 3}
+      evidence:
+        - {id: "ex_di4#c0", source: reddit, quote: "My clients ignore email, WhatsApp is the only thing that works here"}
+        - {id: "ex_di4#c1", source: reddit, quote: "None of the reminder tools support WhatsApp"}
+        - {id: "ex_di4#c2", source: producthunt, quote: "PayNudge: email-only invoice reminders"}
+    expected: {score: 4, confidence: 0.6, evidence_ids: ["ex_di4#c0", "ex_di4#c1", "ex_di4#c2"], reason: "Users ask for WhatsApp reminders that PayNudge lacks, though PayNudge could add it easily."}
+  - level: 3
+    input:
+      idea: "MealPrepPlanner Halal: meal planner limited to halal recipes with local grocery prices"
+      features: {n_competitors: 9, max_similarity: 0.82, nearest_product: "MealMate", gap_mentions: 2}
+      evidence:
+        - {id: "ex_di3#c0", source: reddit, quote: "None of the meal planners handle halal filtering properly"}
+        - {id: "ex_di3#c1", source: producthunt, quote: "MealMate: meal plans and grocery lists, US stores"}
+    expected: {score: 3, confidence: 0.55, evidence_ids: ["ex_di3#c0", "ex_di3#c1"], reason: "A segment angle supported by one complaint about existing planners such as MealMate."}
+  - level: 2
+    input:
+      idea: "HabitStreak Dark: habit tracker with a dark minimalist UI"
+      features: {n_competitors: 6, max_similarity: 0.88, nearest_product: "StreakIt", gap_mentions: 1}
+      evidence:
+        - {id: "ex_di2#c0", source: reddit, quote: "Wish more habit apps had a proper dark mode"}
+        - {id: "ex_di2#c1", source: producthunt, quote: "StreakIt: habit tracker with themes"}
+    expected: {score: 2, confidence: 0.6, evidence_ids: ["ex_di2#c0", "ex_di2#c1"], reason: "A UI angle with weak evidence, and StreakIt already offers themes."}
+  - level: 1
+    input:
+      idea: "TaskBoardX: kanban board for teams, cheaper than BoardFlow"
+      features: {n_competitors: 8, max_similarity: 0.91, nearest_product: "BoardFlow", gap_mentions: 0}
+      evidence:
+        - {id: "ex_di1#c0", source: producthunt, quote: "BoardFlow: kanban boards, free tier for small teams"}
+        - {id: "ex_di1#c1", source: producthunt, quote: "Three open-source kanban tools offer the same for free"}
+    expected: {score: 1, confidence: 0.7, evidence_ids: ["ex_di1#c0", "ex_di1#c1"], reason: "Near-identical to BoardFlow and its free alternatives; only the price differs."}
+  - level: 0
+    input:
+      idea: "GitDigest: weekly email summary of your GitHub repos"
+      features: {n_competitors: 5, max_similarity: 0.95, nearest_product: "RepoRecap", gap_mentions: 0}
+      evidence:
+        - {id: "ex_di0#c0", source: producthunt, quote: "RepoRecap: weekly email summaries of your repos"}
+    expected: {score: 0, confidence: 0.8, evidence_ids: ["ex_di0#c0"], reason: "Same core feature for the same users as RepoRecap, with no stated difference."}
+  - level: abstain
+    input:
+      idea: "NoteSwap: marketplace to sell lecture notes"
+      features: {n_competitors: null, max_similarity: null, nearest_product: null, gap_mentions: 0}
+      evidence: []
+    expected: {score: null, confidence: 0.1, evidence_ids: [], reason: "No evidence about existing products or user requests, so the scorer abstains."}

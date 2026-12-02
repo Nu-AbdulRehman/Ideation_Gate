@@ -1,0 +1,83 @@
+# Rubric (G§10). Versioned: never edit in place; a change is a new file @v2 plus a new evaluation (CLAUDE.md §1.12).
+dimension: competition
+version: 1
+id: competition@v1
+scale: 0-5        # steps of 0.5; null = abstain
+direction: "higher is better for the student (D§5.1: few or weak direct competitors, so there is room to enter)"
+scorer: competition_differentiation   # M9 Competition & Differentiation scorer
+
+anchors:
+  5: "No direct competitor in the knowledge base (n_competitors 0, max_similarity below 0.6); only adjacent tools exist."
+  4: "One or two weak direct competitors (small, inactive or poorly reviewed); max_similarity below 0.75."
+  3: "A few direct competitors with traction, but the niche is not saturated: it is growing or the competitors have documented gaps."
+  2: "Several active competitors with good traction; the niche is close to saturated."
+  1: "Crowded: many established products, or a dominant incumbent already does this well."
+  0: "The core feature is built into a dominant platform for free, or the space is fully commoditised."
+
+guidance:
+  - "A competitor is only one that exists as a card in the knowledge base (G§12). Never name a product from model knowledge."
+  - "Direct competitor = similar core feature for a similar customer (M6 /similar >= 0.75)."
+  - "Niche saturation from M7 lowers the level; a growing niche can raise it by up to 0.5."
+  - "Cite the competitor cards (or the evidence that none exist). No such evidence: abstain."
+
+features: [n_competitors, max_similarity, nearest_product, niche_saturation]
+output_schema: {score: "0-5 step 0.5 or null", confidence: "0-1", evidence_ids: "ids from EVIDENCE", reason: "one sentence citing the ids"}
+
+examples:
+  - level: 5
+    input:
+      idea: "LabSlot: booking app for shared university lab instruments that reads instrument usage logs"
+      features: {n_competitors: 0, max_similarity: 0.52, nearest_product: "RoomBook", niche_saturation: low}
+      evidence:
+        - {id: "ex_co5#c0", source: producthunt, quote: "RoomBook: meeting room booking for offices"}
+        - {id: "ex_co5#c1", source: reddit, quote: "I searched for a lab instrument scheduler and only found room booking tools"}
+    expected: {score: 5, confidence: 0.7, evidence_ids: ["ex_co5#c0", "ex_co5#c1"], reason: "The nearest product is an adjacent room booker and users report finding no direct tool."}
+  - level: 4
+    input:
+      idea: "TutorMatch Urdu: marketplace for Urdu-speaking O-level tutors"
+      features: {n_competitors: 1, max_similarity: 0.71, nearest_product: "TuitionHub PK", niche_saturation: low}
+      evidence:
+        - {id: "ex_co4#c0", source: producthunt, quote: "TuitionHub PK: tutor listings for Pakistan, 12 upvotes, last update 2023"}
+        - {id: "ex_co4#c1", source: reddit, quote: "TuitionHub barely has any O-level tutors listed"}
+    expected: {score: 4, confidence: 0.65, evidence_ids: ["ex_co4#c0", "ex_co4#c1"], reason: "One small, inactive direct competitor with a thin catalogue."}
+  - level: 3
+    input:
+      idea: "InvoiceChaser: automatic payment reminders for freelance designers"
+      features: {n_competitors: 3, max_similarity: 0.8, nearest_product: "PayNudge", niche_saturation: medium}
+      evidence:
+        - {id: "ex_co3#c0", source: producthunt, quote: "PayNudge: automated invoice reminders, 2k users"}
+        - {id: "ex_co3#c1", source: producthunt, quote: "Chaser.io: credit control for small businesses"}
+        - {id: "ex_co3#c2", source: reddit, quote: "PayNudge is built for agencies, too heavy for a solo designer"}
+    expected: {score: 3, confidence: 0.6, evidence_ids: ["ex_co3#c0", "ex_co3#c1", "ex_co3#c2"], reason: "A few competitors with traction, but users report a gap for solo freelancers."}
+  - level: 2
+    input:
+      idea: "HabitStreak: habit tracker with streaks"
+      features: {n_competitors: 6, max_similarity: 0.86, nearest_product: "StreakIt", niche_saturation: high}
+      evidence:
+        - {id: "ex_co2#c0", source: producthunt, quote: "StreakIt: habit tracker, featured app of the year"}
+        - {id: "ex_co2#c1", source: producthunt, quote: "HabitHive: habit tracker across devices, 50k users"}
+        - {id: "ex_co2#c2", source: reddit, quote: "There are dozens of habit trackers and they all do streaks"}
+    expected: {score: 2, confidence: 0.75, evidence_ids: ["ex_co2#c0", "ex_co2#c1", "ex_co2#c2"], reason: "Several strong competitors in a saturated niche."}
+  - level: 1
+    input:
+      idea: "MealPrepPlanner: weekly meal plan with grocery list"
+      features: {n_competitors: 9, max_similarity: 0.9, nearest_product: "MealMate", niche_saturation: high}
+      evidence:
+        - {id: "ex_co1#c0", source: producthunt, quote: "MealMate, PlanPlate and PantryPro all do weekly plans with grocery lists"}
+        - {id: "ex_co1#c1", source: reddit, quote: "I switched between three meal planners and they're mostly the same"}
+    expected: {score: 1, confidence: 0.75, evidence_ids: ["ex_co1#c0", "ex_co1#c1"], reason: "Crowded space with many established near-identical products."}
+  - level: 0
+    input:
+      idea: "GitDigest: weekly email summary of your GitHub repos"
+      features: {n_competitors: 5, max_similarity: 0.93, nearest_product: "code-host notifications", niche_saturation: high}
+      evidence:
+        - {id: "ex_co0#c0", source: github, quote: "The code host already sends scheduled notification digests for free"}
+        - {id: "ex_co0#c1", source: producthunt, quote: "RepoRecap: weekly repo summaries, free tier"}
+    expected: {score: 0, confidence: 0.8, evidence_ids: ["ex_co0#c0", "ex_co0#c1"], reason: "The core feature is built into the code host for free and copied by free tools."}
+  - level: abstain
+    input:
+      idea: "CampusThrift: second-hand marketplace for one campus"
+      features: {n_competitors: null, max_similarity: null, nearest_product: null, niche_saturation: null}
+      evidence:
+        - {id: "ex_cox#c0", source: reddit, quote: "Nice weather on campus this week"}
+    expected: {score: null, confidence: 0.1, evidence_ids: [], reason: "No evidence about competing products, so the scorer abstains."}

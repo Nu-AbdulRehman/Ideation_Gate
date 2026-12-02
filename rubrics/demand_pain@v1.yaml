@@ -1,0 +1,86 @@
+# Rubric (G§10). Versioned: never edit in place; a change is a new file @v2 plus a new evaluation (CLAUDE.md §1.12).
+dimension: demand_pain
+version: 1
+id: demand_pain@v1
+scale: 0-5        # steps of 0.5; null = abstain
+direction: "higher is better for the student (D§5.1: many independent sources show the same strong, recurring problem)"
+scorer: demand_pain   # M9 Demand & Pain scorer
+
+anchors:
+  5: "Five or more independent sources on 2+ platforms describe the same recurring problem, the pain is strong (people lose time or money, build workarounds or say they would pay), and mentions grew in the last 6 months."
+  4: "Four or more independent sources on 2+ platforms describe the same recurring, strong problem; growth is flat or unknown."
+  3: "Two or three sources show the problem with moderate pain; no clear growth."
+  2: "Two or more sources, but the problem is a mild annoyance or a nice-to-have, or existing tools mostly solve it."
+  1: "A single weak or old (over 2 years) mention of the problem."
+  0: "No evidence of the problem, or the evidence says people do not have it or do not care."
+
+guidance:
+  - "Count independent sources: several posts by the same author or one thread count once."
+  - "Strength comes from the quotes (lost time or money, workarounds, willingness to pay), not from the idea pitch."
+  - "trend_growth > 0.2 over 6 months counts as growth; below 0 lowers confidence, not the level."
+  - "Cite every evidence id the score relies on. If no evidence block is about the problem, abstain (score null)."
+
+features: [n_sources, n_platforms, complaint_count, trend_growth]
+output_schema: {score: "0-5 step 0.5 or null", confidence: "0-1", evidence_ids: "ids from EVIDENCE", reason: "one sentence citing the ids"}
+
+examples:
+  - level: 5
+    input:
+      idea: "LabSlot: booking app for shared university lab instruments"
+      features: {n_sources: 6, n_platforms: 3, complaint_count: 9, trend_growth: 0.35}
+      evidence:
+        - {id: "ex_dp5#c0", source: reddit, quote: "Our lab books the confocal on a paper sheet and we fight over slots every week"}
+        - {id: "ex_dp5#c1", source: hackernews, quote: "We lost two days of experiments because two groups booked the same PCR machine"}
+        - {id: "ex_dp5#c2", source: github, quote: "Issue: lab-booking spreadsheet script breaks every semester, 40 upvotes"}
+        - {id: "ex_dp5#c3", source: reddit, quote: "I'd happily pay from our grant for something that just works for instrument booking"}
+        - {id: "ex_dp5#c4", source: hackernews, quote: "Every core facility I've worked in has this exact scheduling mess"}
+    expected: {score: 5, confidence: 0.8, evidence_ids: ["ex_dp5#c0", "ex_dp5#c1", "ex_dp5#c3", "ex_dp5#c4"], reason: "Six sources on three platforms report recurring, costly booking conflicts and willingness to pay, with growing mentions."}
+  - level: 4
+    input:
+      idea: "InvoiceChaser: automatic payment reminders for freelance designers"
+      features: {n_sources: 4, n_platforms: 2, complaint_count: 5, trend_growth: 0.02}
+      evidence:
+        - {id: "ex_dp4#c0", source: reddit, quote: "Clients pay 60 days late and chasing them eats my Fridays"}
+        - {id: "ex_dp4#c1", source: reddit, quote: "I lose about 10% of invoices because I give up asking"}
+        - {id: "ex_dp4#c2", source: hackernews, quote: "Built my own reminder cron job because late payment is my biggest freelance problem"}
+        - {id: "ex_dp4#c3", source: hackernews, quote: "Late invoices are the number one stress for solo designers I know"}
+    expected: {score: 4, confidence: 0.7, evidence_ids: ["ex_dp4#c0", "ex_dp4#c1", "ex_dp4#c2", "ex_dp4#c3"], reason: "Four sources on two platforms describe costly, recurring late payments and home-made workarounds, with flat growth."}
+  - level: 3
+    input:
+      idea: "TutorMatch Urdu: marketplace for Urdu-speaking O-level tutors"
+      features: {n_sources: 2, n_platforms: 1, complaint_count: 2, trend_growth: 0.0}
+      evidence:
+        - {id: "ex_dp3#c0", source: reddit, quote: "Hard to find an O-level physics tutor who can explain in Urdu"}
+        - {id: "ex_dp3#c1", source: reddit, quote: "Parents in our group keep asking for Urdu-medium tutors, word of mouth only"}
+    expected: {score: 3, confidence: 0.55, evidence_ids: ["ex_dp3#c0", "ex_dp3#c1"], reason: "Two sources show a real but moderate need with no sign of growth."}
+  - level: 2
+    input:
+      idea: "MealPrepPlanner: weekly meal plan with grocery list"
+      features: {n_sources: 3, n_platforms: 2, complaint_count: 1, trend_growth: -0.05}
+      evidence:
+        - {id: "ex_dp2#c0", source: reddit, quote: "Planning meals is a bit tedious but my notes app works fine"}
+        - {id: "ex_dp2#c1", source: producthunt, quote: "Nice to have, I already use MealMate"}
+        - {id: "ex_dp2#c2", source: hackernews, quote: "Meal planning apps are a solved problem honestly"}
+    expected: {score: 2, confidence: 0.65, evidence_ids: ["ex_dp2#c0", "ex_dp2#c1", "ex_dp2#c2"], reason: "Sources call it a mild annoyance that existing apps already solve."}
+  - level: 1
+    input:
+      idea: "FaxBridge: send faxes from a phone app"
+      features: {n_sources: 1, n_platforms: 1, complaint_count: 1, trend_growth: -0.4}
+      evidence:
+        - {id: "ex_dp1#c0", source: hackernews, quote: "(2019) Still had to fax a form to my bank today, ugh"}
+    expected: {score: 1, confidence: 0.5, evidence_ids: ["ex_dp1#c0"], reason: "One old mention and declining interest."}
+  - level: 0
+    input:
+      idea: "PlantMood: app that plays motivational quotes to houseplants"
+      features: {n_sources: 2, n_platforms: 2, complaint_count: 0, trend_growth: 0.0}
+      evidence:
+        - {id: "ex_dp0#c0", source: producthunt, quote: "Fun gimmick, used it twice"}
+        - {id: "ex_dp0#c1", source: reddit, quote: "Why would anyone need this"}
+    expected: {score: 0, confidence: 0.7, evidence_ids: ["ex_dp0#c0", "ex_dp0#c1"], reason: "Evidence shows novelty interest only and no problem being solved."}
+  - level: abstain
+    input:
+      idea: "NoteSwap: marketplace to sell lecture notes"
+      features: {n_sources: 0, n_platforms: 0, complaint_count: 0, trend_growth: null}
+      evidence:
+        - {id: "ex_dpx#c0", source: reddit, quote: "The cafeteria changed its menu again"}
+    expected: {score: null, confidence: 0.1, evidence_ids: [], reason: "No evidence block is about the problem, so the scorer abstains."}

@@ -1,0 +1,84 @@
+# Rubric (G§10). Versioned: never edit in place; a change is a new file @v2 plus a new evaluation (CLAUDE.md §1.12).
+dimension: learning
+version: 1
+id: learning@v1
+scale: 0-5        # steps of 0.5; null = abstain
+direction: "higher is better for the student (D§5.1: teaches skills the student wants and shows well on a CV)"
+scorer: feasibility_learning   # M9 Feasibility-for-this-student scorer
+# Not a floor dimension: the M11 floor applies only to the first five (D§5.3).
+
+anchors:
+  5: "Teaches several skills on the student's interest or to-learn list, and produces a deployed, demoable artefact that stands out on a CV (real users, uncommon technology, or measurable results)."
+  4: "Teaches one or two wanted skills and produces a solid, demoable portfolio piece."
+  3: "Teaches some new skills that are moderately relevant to the student's goal; an average portfolio piece."
+  2: "Mostly skills the student already has; a common project type that shows little new."
+  1: "Little new learning: a tutorial-level clone."
+  0: "Nothing relevant to the student's goal, or mostly non-technical work for a student who wants technical skills."
+
+guidance:
+  - "Judge against this student's profile (skills, interests, goal), not in general."
+  - "skills_to_learn comes from the Feasibility scorer: skills needed but not in profile.skills."
+  - "Evidence shows what the work involves (stack, components, what similar builders learned or showcased)."
+  - "No evidence about what building it involves: abstain."
+
+features: [skills_to_learn, skill_overlap, profile_interests, profile_goal]
+output_schema: {score: "0-5 step 0.5 or null", confidence: "0-1", evidence_ids: "ids from EVIDENCE", reason: "one sentence citing the ids"}
+
+examples:
+  - level: 5
+    input:
+      idea: "LabSlot Live: instrument booking that streams instrument usage logs and predicts free slots"
+      profile: {skills: [python, react], interests: [data engineering, ml], goal: portfolio}
+      features: {skills_to_learn: [streaming, time-series forecasting, docker], skill_overlap: 0.5}
+      evidence:
+        - {id: "ex_le5#c0", source: github, quote: "Parsing vendor instrument logs in real time with Kafka, then forecasting availability"}
+        - {id: "ex_le5#c1", source: reddit, quote: "My deployed forecasting side project got me more interviews than my degree"}
+    expected: {score: 5, confidence: 0.65, evidence_ids: ["ex_le5#c0", "ex_le5#c1"], reason: "Teaches streaming and forecasting, both on the student's interests, and yields a deployed, standout project."}
+  - level: 4
+    input:
+      idea: "TutorMatch Urdu: tutor marketplace with payments"
+      profile: {skills: [python, react], interests: [web, payments], goal: portfolio}
+      features: {skills_to_learn: [payments, search], skill_overlap: 0.7}
+      evidence:
+        - {id: "ex_le4#c0", source: github, quote: "Marketplace with listings, search and payment integration"}
+        - {id: "ex_le4#c1", source: reddit, quote: "Payments integration is a good thing to show employers"}
+    expected: {score: 4, confidence: 0.6, evidence_ids: ["ex_le4#c0", "ex_le4#c1"], reason: "Adds payments and search, both wanted, in a solid demoable marketplace."}
+  - level: 3
+    input:
+      idea: "InvoiceChaser: payment reminders with scheduled jobs"
+      profile: {skills: [python], interests: [backend], goal: course_project}
+      features: {skills_to_learn: [task queues], skill_overlap: 0.8}
+      evidence:
+        - {id: "ex_le3#c0", source: github, quote: "Email reminder scheduling with Celery and Redis"}
+    expected: {score: 3, confidence: 0.55, evidence_ids: ["ex_le3#c0"], reason: "Adds task queues, relevant to backend interest, in an average project."}
+  - level: 2
+    input:
+      idea: "TaskBoardX: kanban board"
+      profile: {skills: [python, react, postgres], interests: [ml], goal: portfolio}
+      features: {skills_to_learn: [], skill_overlap: 1.0}
+      evidence:
+        - {id: "ex_le2#c0", source: github, quote: "Kanban board with drag and drop, React and Postgres"}
+    expected: {score: 2, confidence: 0.6, evidence_ids: ["ex_le2#c0"], reason: "Uses only skills the student has, in a common project unrelated to their ML interest."}
+  - level: 1
+    input:
+      idea: "TodoLite: to-do list app"
+      profile: {skills: [python, react], interests: [systems], goal: portfolio}
+      features: {skills_to_learn: [], skill_overlap: 1.0}
+      evidence:
+        - {id: "ex_le1#c0", source: github, quote: "Beginner tutorial: build a to-do app in an afternoon"}
+    expected: {score: 1, confidence: 0.7, evidence_ids: ["ex_le1#c0"], reason: "A tutorial-level clone with no new learning."}
+  - level: 0
+    input:
+      idea: "FlyerRun: distribute paper flyers for local shops"
+      profile: {skills: [python], interests: [ml], goal: portfolio}
+      features: {skills_to_learn: [], skill_overlap: 0.0}
+      evidence:
+        - {id: "ex_le0#c0", source: reddit, quote: "Flyer distribution is all legwork and shop relationships"}
+    expected: {score: 0, confidence: 0.75, evidence_ids: ["ex_le0#c0"], reason: "Non-technical legwork with nothing relevant to an ML portfolio."}
+  - level: abstain
+    input:
+      idea: "NoteSwap: marketplace to sell lecture notes"
+      profile: {skills: [python], interests: [web], goal: portfolio}
+      features: {skills_to_learn: null, skill_overlap: null}
+      evidence: []
+    expected: {score: null, confidence: 0.1, evidence_ids: [], reason: "No evidence about what building it involves, so the scorer abstains."}
