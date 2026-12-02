@@ -1,0 +1,2 @@
+# Retrieval gate (CI): kb service deps come from services/kb/requirements.txt.
+PyYAML==6.0.4
