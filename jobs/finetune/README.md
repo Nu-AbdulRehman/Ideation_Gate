@@ -16,6 +16,11 @@ published as a GitHub Release asset (G§6.2). The small run record `runs/<name>.
 | `Modelfile.template` | Ollama import of the GGUF |
 | `data/smoke_raw.jsonl` | 20 hand-written smoke examples (`smoke@v0`), **not** training data |
 | `test_finetune.py` | Tests for the prompt format and data guards: `python -m pytest jobs/finetune` (no GPU needed) |
+| `features.py` | Code-computed FEATURES per dimension; the M9 scorers must use the same function |
+| `build_dataset.py` | Unlabelled rows: idea, evidence from M6, dimension, features |
+| `label_with_ollama.py` | Draft labels with Qwen2.5 14B, checked in code, resume-safe |
+| `review_cli.py` | Hand-check in the terminal; writes `checked_by` |
+| `test_labelling.py` | Tests for the four files above: `python -m pytest jobs/finetune` |
 
 ## Setup (Member 2's PC: ROCm, RX 6700 XT)
 
@@ -44,8 +49,39 @@ LLAMA_CPP=../../../tools/llama.cpp ./export.sh runs/smoke
 Passes when: torch sees the GPU, the loss goes down, the adapter merges, and the GGUF loads
 in Ollama and llama-cpp-python and answers with valid JSON.
 
+## Dataset and labels (Wed night → Thu 13:00)
+
+Needs the kb loaded (Postgres + the M6 kb service; the M7 analyst is optional and adds the
+competition features). Ollama must be serving `qwen2.5:14b-instruct-q4_K_M`.
+
+```
+cd jobs/finetune
+python build_dataset.py --dsn "$KB_DATABASE_URL" --kb-url http://localhost:8002 \
+  --analyst-url http://localhost:8004 --n 400 --out data/raw.jsonl
+python label_with_ollama.py --in data/raw.jsonl --out data/labelled.jsonl   # ≈ 2 s/row
+python review_cli.py --in data/labelled.jsonl --reviewer <github-login> --limit 35
+```
+
+- `build_dataset.py`: ideas from kb cards (product pitches and complaint-derived ideas),
+  3–8 evidence chunks from M6 `/search` with the idea's own card removed, about 15 % of rows
+  with evidence retrieved for another idea (to teach low scores and abstention), dimensions
+  spread evenly, ideas in `eval/labelled/` excluded. Features come from `features.py`, which
+  the M9 scorers must use too.
+- `label_with_ollama.py`: the student's prompt plus the rubric anchors and three worked
+  examples. Ollama's JSON schema limits `evidence_ids` to the row's own ids; code then rounds
+  the score to 0.5 and turns a score without ids into an abstention (recorded in
+  `label_fixes`). Resume-safe; rows that fail twice go to `labelled.errors.jsonl` (delete
+  that file to retry them). Checked on the rubrics' own worked examples (levels 0, 1, 3, 4,
+  not shown to it): MAE 0.17, 24/24 within one point.
+- `review_cli.py`: shows anchors, idea, features, evidence and the draft; `a` accepts, `e`
+  edits (it refuses ids outside the row's evidence and a score without ids). Writes
+  `data/checked.jsonl` with `checked_by`, `draft_label` and `corrected`. Both members check
+  30–35 rows each; checked rows become the test set.
+- `python prompt.py data/<labelled>.jsonl` renders training rows with the anchors of each
+  row's rubric (the smoke rows, `smoke@v0`, have none).
+
 ## Real run (Thu)
 
-See `docs/plan/modules/M10t-fine-tuning/IMPLEMENTATION.md` for the dataset, labelling,
-hand-check and split steps. Training uses the same command without `--max-steps`.
+See `docs/plan/modules/M10t-fine-tuning/IMPLEMENTATION.md` for the split step. Training uses
+the same command without `--max-steps`.
 If the loss is NaN in fp16, rerun with `--fp32`. On Kaggle/Colab the same script runs on CUDA.
