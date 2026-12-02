@@ -27,6 +27,8 @@ async def main(argv: list[str]) -> int:
     p.add_argument("--max-pages", type=int, default=10)
     p.add_argument("--since", help="only items created after this date (YYYY-MM-DD)")
     p.add_argument("--query")
+    p.add_argument("--per-month-pages", type=int,
+                   help="hackernews backfill: pages per calendar month since --since")
     a = p.parse_args(argv)
     s = get_settings()
     setup_logging("scouts", s.log_level)
@@ -38,7 +40,8 @@ async def main(argv: list[str]) -> int:
             httpx.AsyncClient() as http:
         repo = RawItemRepository(pool)
         tools = ToolsClient(s.tools_url, http, s.backoff_max_seconds)
-        results = [await run_source(src, repo, tools, cfg, a.max_pages, a.query, since)
+        results = [await run_source(src, repo, tools, cfg, a.max_pages, a.query, since,
+                                    a.per_month_pages)
                    for src in sources]
     print(json.dumps([asdict(r) for r in results]))
     return 1 if any(r.error for r in results) else 0
