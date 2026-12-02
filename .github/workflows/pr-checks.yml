@@ -59,15 +59,36 @@ jobs:
 
   retrieval-gate:
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg16
+        env: { POSTGRES_USER: ci, POSTGRES_PASSWORD: ci, POSTGRES_DB: kb }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci" --health-interval 5s --health-retries 20
+    env:
+      KB_DATABASE_URL: postgresql://ci:ci@localhost:5432/kb   # throwaway CI database
+      MODEL_CACHE: ${{ github.workspace }}/.models
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - name: retrieval quality gate (fails below eval/baselines/retrieval.json)
+      - id: active
         run: |
-          if [ ! -d eval/retrieval ]; then echo "eval/retrieval not created yet"; exit 0; fi
+          if [ -f eval/retrieval/queries.yaml ]; then echo "on=1" >> "$GITHUB_OUTPUT";
+          else echo "eval/retrieval/queries.yaml not written yet (hand-written, CLAUDE.md §1.14)"; fi
+      - if: steps.active.outputs.on
+        uses: astral-sh/setup-uv@v6
+      - if: steps.active.outputs.on
+        uses: actions/cache@v4
+        with: { path: .models, key: fastembed-bge-small-v1.5-minilm-l6 }
+      - if: steps.active.outputs.on
+        name: retrieval quality gate (fails below eval/baselines/retrieval.json)
+        run: |
           uv venv --python 3.12 .venv
-          uv pip install --python .venv -r requirements-dev.txt -r eval/retrieval/requirements.txt
-          .venv/bin/python -m pytest eval/retrieval -q
+          uv pip install --python .venv -r requirements-dev.txt -r services/kb/requirements.txt             -r eval/retrieval/requirements.txt -e "libs[db]"
+          .venv/bin/python -c "from fastembed import TextEmbedding as T; from fastembed.rerank.cross_encoder import TextCrossEncoder as R; T('BAAI/bge-small-en-v1.5', cache_dir='$MODEL_CACHE'); R('Xenova/ms-marco-MiniLM-L-6-v2', cache_dir='$MODEL_CACHE')"
+          .venv/bin/python -c "from pathlib import Path; from common.migrate import apply; apply('$KB_DATABASE_URL', Path('jobs/ingestion/migrations'))"
+          .venv/bin/python eval/retrieval/sample.py load --dsn "$KB_DATABASE_URL"
+          PYTHONPATH=services/kb/src .venv/bin/python -m pytest eval/retrieval -q
 
   docker:
     runs-on: ubuntu-24.04
@@ -88,5 +109,5 @@ jobs:
           curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz kubeconform
           for o in k8s/overlays/*/; do
             echo "== $o"
-            kubectl kustomize "$o" | ./kubeconform -strict -summary -ignore-missing-schemas
+            kubectl kustomize --load-restrictor LoadRestrictionsNone "$o" | ./kubeconform -strict -summary -ignore-missing-schemas
           done

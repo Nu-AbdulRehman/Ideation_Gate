@@ -3,6 +3,7 @@ in one transaction, under an advisory lock so two migrate Jobs can't race."""
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import psycopg
@@ -10,9 +11,22 @@ import psycopg
 LOCK_ID = 4032
 
 
-def apply(dsn: str, folder: Path) -> list[str]:
+def _connect(dsn: str, wait_seconds: float) -> psycopg.Connection:
+    """Wait (bounded) for the database: on a fresh cluster Postgres starts after the pods
+    whose initContainers run migrations."""
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            return psycopg.connect(dsn, connect_timeout=5)
+        except psycopg.OperationalError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(2)
+
+
+def apply(dsn: str, folder: Path, wait_seconds: float = 120) -> list[str]:
     applied: list[str] = []
-    with psycopg.connect(dsn) as conn:
+    with _connect(dsn, wait_seconds) as conn:
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_ID,))
         conn.execute(
             "CREATE TABLE IF NOT EXISTS schema_migrations "
