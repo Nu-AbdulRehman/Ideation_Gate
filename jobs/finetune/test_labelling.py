@@ -6,11 +6,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pytest
-
 import build_dataset as bd
 import features as feats
 import label_with_ollama as lw
+import pytest
 
 RUBRICS = lw.load_rubrics(lw.RUBRICS)
 

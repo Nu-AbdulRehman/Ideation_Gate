@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-
 from prompt import build_messages, rubric_text
 
 RUBRICS = Path(__file__).resolve().parents[2] / "rubrics"
