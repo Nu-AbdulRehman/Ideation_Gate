@@ -1,0 +1,42 @@
+# M7 Niche and Trend Analyst: /niches, /gaps, /features, /rebuild.
+apiVersion: v1
+kind: Service
+metadata: { name: analyst, labels: { app: analyst } }
+spec:
+  selector: { app: analyst }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: analyst, labels: { app: analyst } }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: analyst } }
+  template:
+    metadata: { labels: { app: analyst } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      containers:
+        - name: analyst
+          image: ideagate/analyst:unset
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          env:
+            - name: KB_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: db-credentials, key: KB_DATABASE_URL } }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/ideagate, readOnly: true }
+          startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5, failureThreshold: 36 }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { cpu: 1, memory: 1Gi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: config, configMap: { name: ideagate-config } }

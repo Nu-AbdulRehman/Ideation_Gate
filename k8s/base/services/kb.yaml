@@ -1,0 +1,54 @@
+# M6 Knowledge Base: /search, /evidence, /similar, /stats. Models are baked into the image.
+apiVersion: v1
+kind: Service
+metadata: { name: kb, labels: { app: kb } }
+spec:
+  selector: { app: kb }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: kb, labels: { app: kb } }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: kb } }
+  template:
+    metadata: { labels: { app: kb } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      initContainers:
+        - name: migrate
+          image: ideagate/ingestion:unset
+          imagePullPolicy: IfNotPresent
+          args: ["migrate"]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          env:
+            - name: KB_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: db-credentials, key: KB_DATABASE_URL } }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      containers:
+        - name: kb
+          image: ideagate/kb:unset
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          env:
+            - name: KB_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: db-credentials, key: KB_DATABASE_URL } }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5, failureThreshold: 36 }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
+          resources:
+            requests: { cpu: "1", memory: 640Mi }
+            limits: { cpu: 2500m, memory: 1280Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: tmp, emptyDir: {} }
