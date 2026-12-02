@@ -10,7 +10,7 @@ scorer: competition_differentiation   # M9 Competition & Differentiation scorer
 anchors:
   5: "A clear gap that no product in the knowledge base addresses, users explicitly ask for it in 3+ sources, and it is hard to copy quickly (data, integration or domain access)."
   4: "A clear gap that 2+ independent sources ask for and no product in the knowledge base addresses, but an incumbent could copy it easily."
-  3: "A meaningful angle (segment, locale, integration or workflow) backed by one source: a complaint about existing products or a request they don't meet."
+  3: "A meaningful angle (segment, locale, integration or workflow) backed by at least one source (a complaint about existing products or a request they don't meet), where only one source asks for it or an existing product partly covers it."
   2: "A minor angle (UI, theme, price, platform) on the same core features, and at least one source says users want that angle."
   1: "Near-identical to an existing product, with a stated difference (UI, price, platform) that no evidence shows users care about."
   0: "Same core features for the same customer as an existing product (a clone), with no stated difference."
@@ -29,7 +29,7 @@ examples:
   - level: 5
     input:
       idea: "LabSlot: instrument booking that reads instrument usage logs to show real availability"
-      features: {n_competitors: 2, max_similarity: 0.62, nearest_product: "RoomBook", gap_mentions: 4}
+      features: {n_competitors: 0, max_similarity: 0.62, nearest_product: "RoomBook", gap_mentions: 4}
       evidence:
         - {id: "ex_di5#c0", source: reddit, quote: "Booking tools don't know if the machine is actually free, only if it's booked"}
         - {id: "ex_di5#c1", source: hackernews, quote: "I'd pay for something that reads the instrument's own logs"}

@@ -9,7 +9,7 @@ scorer: competition_differentiation   # M9 Competition & Differentiation scorer
 anchors:
   5: "No direct competitor in the knowledge base and nothing close (n_competitors 0, max_similarity below 0.6); only adjacent tools exist."
   4: "At most two direct competitors and all of them weak (small, inactive or poorly reviewed), or no direct competitor but a close adjacent product (max_similarity 0.6 to below 0.75)."
-  3: "A few direct competitors with traction, but the niche is not saturated: it is growing or the competitors have documented gaps."
+  3: "Three or more direct competitors that are all weak, or a few with traction where the niche is not saturated: it is growing or the competitors have documented gaps."
   2: "Several active competitors with good traction; the niche is close to saturated."
   1: "Crowded: many established products, or a dominant incumbent already does this well."
   0: "The core feature is built into a dominant platform for free, or the space is fully commoditised."

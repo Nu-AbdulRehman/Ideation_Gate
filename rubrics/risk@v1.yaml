@@ -13,8 +13,8 @@ anchors:
   5: "No risk flags: no personal data (public or non-personal data only), no regulated domain, and no dependency on a single platform's terms or API."
   4: "Minor risk: basic personal data (names, emails) handled with standard practice, or one stable official API dependency."
   3: "Moderate, mitigable risk: some sensitive data, a regulated domain, or dependence on one platform whose terms or API could change, and the evidence shows a known mitigation."
-  2: "Significant risk: a regulated domain (health, finance, children) with no mitigation shown in the evidence, or use of a platform against the spirit of its terms."
-  1: "Severe risk: biometric, health or financial records without a clear legal basis, or likely legal exposure that is not yet a blocker; expect a privacy or regulated_domain flag (not legal or safety, which make it a 0)."
+  2: "Significant risk: the same kinds of risk as 3 (sensitive data, a regulated domain such as health, finance or children, or a single-platform dependency) with no mitigation shown in the evidence, or use of a platform against the spirit of its terms. The idea does not store biometric data or health or financial records."
+  1: "Severe risk: the idea stores biometric data or health or financial records without a clear legal basis or consent, or the evidence shows likely legal exposure that is not yet a blocker; expect a privacy or regulated_domain flag (not legal or safety, which make it a 0)."
   0: "A clear legal or safety blocker: the idea is unlawful, endangers people, or cannot run without breaking a law or platform ban; raise a legal or safety flag."
 
 guidance:
@@ -45,23 +45,23 @@ examples:
   - level: 3
     input:
       idea: "InvoiceChaser: payment reminders that link to card payments"
-      features: {regulated_keyword_hits: 1, platform_dependency_count: 1, personal_data_kinds: [email, payment]}
+      features: {regulated_keyword_hits: 1, platform_dependency_count: 1, personal_data_kinds: [email, financial]}
       evidence:
         - {id: "ex_ri3#c0", source: reddit, quote: "Handling client card details means PCI rules if you store cards"}
         - {id: "ex_ri3#c1", source: hackernews, quote: "Use a payment processor and you never touch card data"}
     expected: {score: 3, confidence: 0.6, evidence_ids: ["ex_ri3#c0", "ex_ri3#c1"], reason: "Payment compliance risk is real but avoided by delegating cards to a processor.", risk_flags: [{flag: regulated_domain, evidence_ids: ["ex_ri3#c0"], note: "card payments"}]}
   - level: 2
     input:
-      idea: "MoodLog Teens: mental-health journal app for school students"
-      features: {regulated_keyword_hits: 3, platform_dependency_count: 0, personal_data_kinds: [health, minors]}
+      idea: "MoodTips Teens: daily mental-health tips for school students, with sign-up by email"
+      features: {regulated_keyword_hits: 2, platform_dependency_count: 0, personal_data_kinds: [children]}
       evidence:
         - {id: "ex_ri2#c0", source: hackernews, quote: "Apps for under-16s need parental consent under most privacy laws"}
-        - {id: "ex_ri2#c1", source: reddit, quote: "Storing mental-health notes makes you responsible for health data"}
-    expected: {score: 2, confidence: 0.65, evidence_ids: ["ex_ri2#c0", "ex_ri2#c1"], reason: "Health data about minors is a regulated domain needing consent and strong safeguards.", risk_flags: [{flag: regulated_domain, evidence_ids: ["ex_ri2#c1"], note: "health data"}, {flag: privacy, evidence_ids: ["ex_ri2#c0"], note: "minors' data"}]}
+        - {id: "ex_ri2#c1", source: reddit, quote: "Giving mental-health advice to teens can count as a health service in some countries"}
+    expected: {score: 2, confidence: 0.65, evidence_ids: ["ex_ri2#c0", "ex_ri2#c1"], reason: "A health-adjacent service for minors in a regulated domain, and the evidence shows no consent or compliance plan; it stores no health records.", risk_flags: [{flag: regulated_domain, evidence_ids: ["ex_ri2#c1"], note: "health advice"}, {flag: privacy, evidence_ids: ["ex_ri2#c0"], note: "minors' data"}]}
   - level: 1
     input:
       idea: "FaceAttend: attendance by face recognition from classroom CCTV"
-      features: {regulated_keyword_hits: 2, platform_dependency_count: 0, personal_data_kinds: [biometric, minors]}
+      features: {regulated_keyword_hits: 2, platform_dependency_count: 0, personal_data_kinds: [biometric, children]}
       evidence:
         - {id: "ex_ri1#c0", source: reddit, quote: "Students protested when the university tried face tracking without consent"}
         - {id: "ex_ri1#c1", source: hackernews, quote: "Biometric data laws make storing student faces a legal minefield"}
