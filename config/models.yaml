@@ -1,0 +1,29 @@
+# LLM providers (design §3, decision 2026-12-01). Mounted as the `models-config` ConfigMap.
+# Groq is reached only through M5 POST /llm (the key lives only in the tools pod).
+# Prices are USD per million tokens; rpm/tpm are Groq free-tier limits. These are starting
+# values NOT yet checked against https://console.groq.com/docs/rate-limits and the pricing
+# page: Member 1 checks them once the Groq key exists, and again before the demo.
+version: m1
+
+groq:
+  base_url: https://api.groq.com/openai/v1
+  # Seconds to wait when Groq answers 429 without a retry-after header.
+  default_backoff_seconds: 2
+  max_backoff_seconds: 20
+  models:
+    llama-3.3-70b-versatile:
+      price_in: 0.59
+      price_out: 0.79
+      rpm: 30
+      tpm: 12000
+    llama-3.1-8b-instant:
+      price_in: 0.05
+      price_out: 0.08
+      rpm: 30
+      tpm: 6000
+
+# role -> provider chain. M10 scorer: always local, Groq is its only fallback (CLAUDE.md §1.9).
+roles:
+  scorer:  {primary: ollama:scorer-lora, fallback: groq:llama-3.3-70b-versatile}
+  agents:  {primary: groq:llama-3.3-70b-versatile, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}
+  cheap:   {primary: groq:llama-3.1-8b-instant, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}
