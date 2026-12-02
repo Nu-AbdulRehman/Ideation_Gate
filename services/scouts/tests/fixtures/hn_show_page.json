@@ -1,0 +1,121 @@
+{
+ "hits": [
+  {
+   "_tags": [
+    "story",
+    "author_breachsweep",
+    "story_50633658",
+    "show_hn"
+   ],
+   "author": "redacted",
+   "children": [
+    50633668
+   ],
+   "created_at": "2026-11-24T19:53:13Z",
+   "created_at_i": 1795549993,
+   "num_comments": 0,
+   "objectID": "50633658",
+   "points": 1,
+   "story_id": 50633658,
+   "title": "Show HN: Read-only scanner for exposed Supabase RLS tables and bundle keys",
+   "updated_at": "2026-11-24T19:54:39Z",
+   "url": "https://breachsweep.com/supabase-rls-scanner"
+  },
+  {
+   "_tags": [
+    "story",
+    "author_sag03halder",
+    "story_50633638",
+    "show_hn"
+   ],
+   "author": "redacted",
+   "children": [
+    50633656
+   ],
+   "created_at": "2026-11-24T19:52:27Z",
+   "created_at_i": 1795549947,
+   "num_comments": 0,
+   "objectID": "50633638",
+   "points": 1,
+   "story_id": 50633638,
+   "title": "Show HN: GrowPython, an AI agent that runs outreach up to the booked call",
+   "updated_at": "2026-11-24T20:12:54Z",
+   "url": "https://growpython.com/"
+  },
+  {
+   "_tags": [
+    "story",
+    "author_sergiolopezloya",
+    "story_50633633",
+    "show_hn"
+   ],
+   "author": "redacted",
+   "children": [
+    50633660
+   ],
+   "created_at": "2026-11-24T19:52:13Z",
+   "created_at_i": 1795549933,
+   "num_comments": 0,
+   "objectID": "50633633",
+   "points": 1,
+   "story_id": 50633633,
+   "title": "Show HN: MetaClean \u2013 Zero-retention in-memory metadata and PII scrubber",
+   "updated_at": "2026-11-24T19:54:25Z",
+   "url": "https://metaclean.sivepro.com"
+  },
+  {
+   "_tags": [
+    "story",
+    "author_mv4",
+    "story_50633531",
+    "show_hn"
+   ],
+   "author": "redacted",
+   "children": [
+    50671405,
+    50671760,
+    50674278,
+    50671741,
+    50703178,
+    50704605,
+    50671822,
+    50674235,
+    50675770,
+    50649876,
+    50675374,
+    50637924,
+    50677559,
+    50676258,
+    50666711,
+    50677703,
+    50672116,
+    50674920,
+    50679021,
+    50671545,
+    50672057,
+    50674753,
+    50638413,
+    50687107,
+    50670980,
+    50658793,
+    50674354,
+    50671411,
+    50670922,
+    50673206,
+    50672094,
+    50633565
+   ],
+   "created_at": "2026-11-24T19:46:54Z",
+   "created_at_i": 1795549614,
+   "num_comments": 108,
+   "objectID": "50633531",
+   "points": 126,
+   "story_id": 50633531,
+   "story_text": "I&#x27;ve always been curious about market and technology predictions so I made HN Predictions.<p>I made it (prompted) in Antigravity using Gemini 4 Neon (High) orchestrator, and it took about 4 to 6 hours. Everything is hosted on Google Cloud and uses Vertex API and various Gemini models (still experimenting and comparing costs vs effectiveness) to analyze and summarize texts. I primarily have it look at dedicated &quot;prediction&quot; threads where people discuss what they think will happen next year or over the next decade. Then the app checks if they came true by using Google Search (sited public records). To make things interesting I also make it check for major current events daily, and try to find any related comments (that wouldn&#x27;t otherwise be found via the dedicated prediction threads). Next, I am going to do a deeper analysis to see if there are interesting patterns - and please let me know if you spot any anomalies.<p>Since multiple people can make the same prediction, I  cluster them before processing - and rank for Impact, Boldness, and Specificity.<p>How it works: <a href=\"https:&#x2F;&#x2F;hnpredictions.com&#x2F;about\" rel=\"nofollow\">https:&#x2F;&#x2F;hnpredictions.com&#x2F;about</a><p>Methodology: <a href=\"https:&#x2F;&#x2F;hnpredictions.com&#x2F;methodology\" rel=\"nofollow\">https:&#x2F;&#x2F;hnpredictions.com&#x2F;methodology</a><p>... if you search for your HN name you will find your predictions.<p>Questions or suggestions are welcome!",
+   "title": "Show HN: Analysis of Hacker News predictions since 2008",
+   "updated_at": "2026-12-01T19:06:34Z",
+   "url": "https://hnpredictions.com/"
+  }
+ ],
+ "hitsPerPage": 4
+}

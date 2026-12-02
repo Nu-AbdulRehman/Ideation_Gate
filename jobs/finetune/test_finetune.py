@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-
 from prompt import build_messages
 from train import check_lengths, split_by_idea
 
