@@ -1,31 +1,21 @@
 """Request and response models for M11 (G§2.2, G§2.3).
 
-TODO(libs/contracts): DimensionScore and Verdict are shared contracts (CLAUDE.md §3). Once
-`libs/contracts` lands, import them from there and delete the copies here. Field names
-already follow G§2.2 / G§2.3 so the swap is mechanical.
+The shared records (DimensionScore and the Dimension/Goal/VerdictLabel/Stability/GateStatus
+types) come from `libs/contracts` (CLAUDE.md §3). `Verdict` here is M11's full response: it
+keeps the shared `contracts.Verdict` fields with the same names and adds typed details (G§1
+allows additions); `tests/test_api.py` checks every response validates as `contracts.Verdict`.
 """
 
 from __future__ import annotations
 
-from typing import Literal
-
+from contracts import DIMENSIONS as DIMENSIONS
+from contracts import Dimension as Dimension
+from contracts import DimensionScore as DimensionScore
+from contracts import GateStatus as GateStatus
+from contracts import Goal as Goal
+from contracts import Stability as Stability
+from contracts import VerdictLabel as VerdictLabel
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-Dimension = Literal[
-    "demand_pain", "competition", "differentiation", "feasibility", "risk", "learning"
-]
-DIMENSIONS: tuple[Dimension, ...] = (
-    "demand_pain",
-    "competition",
-    "differentiation",
-    "feasibility",
-    "risk",
-    "learning",
-)
-Goal = Literal["startup", "portfolio", "course_project"]
-VerdictLabel = Literal["GO", "PIVOT", "NO-GO", "INSUFFICIENT_EVIDENCE"]
-Stability = Literal["STABLE", "BORDERLINE"]
-GateStatus = Literal["pass", "fail"]
 
 # Request size caps: generous for real runs, but a request can't make the engine loop forever.
 MAX_IDS = 100
@@ -42,28 +32,6 @@ class _Out(BaseModel):
 
 
 # ---------- inputs ----------
-
-
-class DimensionScore(_In):
-    dimension: Dimension
-    # null = the scorer abstained (no evidence it could cite), D§4 M9.
-    score: float | None = Field(default=None, ge=0, le=5)
-    confidence: float = Field(ge=0, le=1)
-    evidence_ids: list[str] = Field(default_factory=list, max_length=MAX_IDS)
-    features: dict[str, float | int | str | bool | None] = Field(default_factory=dict)
-    reason: str = ""
-    rubric_version: str
-    model: str
-
-    @model_validator(mode="after")
-    def _score_needs_evidence(self) -> DimensionScore:
-        # CLAUDE.md §1.4: no score exists without evidence ids; a scorer that can't cite abstains.
-        if self.score is not None and not self.evidence_ids:
-            raise ValueError(
-                f"{self.dimension}: a score needs evidence_ids; without evidence the scorer "
-                "must abstain (score: null)"
-            )
-        return self
 
 
 class Profile(_In):

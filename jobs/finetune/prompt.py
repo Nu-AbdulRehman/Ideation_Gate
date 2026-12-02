@@ -88,13 +88,22 @@ def build_messages(ex: dict[str, Any], anchors: str = "") -> list[dict[str, str]
     return msgs
 
 
+def to_chat_row(ex: dict[str, Any]) -> dict[str, Any]:
+    """One raw labelled example -> one training row. `label_source` and `checked_by` ride along
+    so train.py can refuse hand-checked (test-set) rows (CLAUDE.md §1.13)."""
+    return {
+        "idea_id": ex["idea_id"],
+        "label_source": ex.get("label_source"),
+        "checked_by": ex.get("checked_by"),
+        "messages": build_messages(ex),
+    }
+
+
 def main(path: str) -> None:
     with open(path, encoding="utf-8") as f:
         for line in f:
             if line.strip():
-                ex = json.loads(line)
-                row = {"idea_id": ex["idea_id"], "messages": build_messages(ex)}
-                print(json.dumps(row, ensure_ascii=False))
+                print(json.dumps(to_chat_row(json.loads(line)), ensure_ascii=False))
 
 
 if __name__ == "__main__":

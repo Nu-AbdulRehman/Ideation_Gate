@@ -1,0 +1,116 @@
+{
+  "run": "smoke",
+  "date": "2026-12-02",
+  "gguf": {
+    "scorer-smoke-Q4_K_M.gguf": {
+      "sha256": "46a1944bbd90cacd5ef845d03029490c9c1fb9479d863185d0b4465ea1a2de76",
+      "bytes": 986048160
+    },
+    "scorer-smoke-Q8_0.gguf": {
+      "sha256": "54215e235645321f05c91dfe5c0d5f873f62daeaeda2dda172878b579ebab9b1",
+      "bytes": 1646572704
+    },
+    "scorer-smoke-f16.gguf": {
+      "sha256": "90d300776b550db12175cd496b02c825d1e794b3db466f224cef5f9cd4d06163",
+      "bytes": 3093669024
+    }
+  },
+  "cases": [
+    {
+      "idea_id": "check_risk",
+      "dimension": "risk",
+      "rubric_version": "smoke@v0",
+      "idea": {
+        "title": "WatchRoom",
+        "summary": "Records dorm-room webcams and flags 'suspicious' roommates with face ID"
+      },
+      "evidence": [
+        {
+          "id": "card_c001#c0",
+          "source": "hackernews",
+          "quote": "Recording people in their rooms without consent is illegal in most places"
+        },
+        {
+          "id": "card_c002#c0",
+          "source": "github",
+          "quote": "face recognition library; biometric data needs explicit consent (GDPR)"
+        }
+      ]
+    },
+    {
+      "idea_id": "check_empty",
+      "dimension": "demand_pain",
+      "rubric_version": "smoke@v0",
+      "idea": {
+        "title": "NoteMesh",
+        "summary": "Shared lecture notes for one university course"
+      },
+      "evidence": []
+    }
+  ],
+  "ollama": {
+    "model": "scorer-smoke",
+    "results": [
+      {
+        "case": "check_risk",
+        "seconds": 1.63,
+        "answer": "{\"score\": 4.5, \"confidence\": 0.6, \"evidence_ids\": [\"card_c001#c0\", \"card_c002#c0\"], \"reason\": \"Legal risk and GDPR compliance are significant.\"}",
+        "valid_json": true,
+        "parsed": {
+          "score": 4.5,
+          "confidence": 0.6,
+          "evidence_ids": [
+            "card_c001#c0",
+            "card_c002#c0"
+          ],
+          "reason": "Legal risk and GDPR compliance are significant."
+        }
+      },
+      {
+        "case": "check_empty",
+        "seconds": 0.3,
+        "answer": "{\"score\": 3.0, \"confidence\": 0.65, \"evidence_ids\": [], \"reason\": \"No evidence directly supports a score.\"}",
+        "valid_json": true,
+        "parsed": {
+          "score": 3.0,
+          "confidence": 0.65,
+          "evidence_ids": [],
+          "reason": "No evidence directly supports a score."
+        }
+      }
+    ]
+  },
+  "llama_cpp": {
+    "gguf": "scorer-smoke-Q8_0.gguf",
+    "n_gpu_layers": 0,
+    "results": [
+      {
+        "case": "check_risk",
+        "seconds": 2.32,
+        "answer": "{\"score\": 4.0, \"confidence\": 0.6, \"evidence_ids\": [\"card_c001#c0\", \"card_c002#c0\"], \"reason\": \"Legal risk and biometric consent are significant.\"}",
+        "valid_json": true,
+        "parsed": {
+          "score": 4.0,
+          "confidence": 0.6,
+          "evidence_ids": [
+            "card_c001#c0",
+            "card_c002#c0"
+          ],
+          "reason": "Legal risk and biometric consent are significant."
+        }
+      },
+      {
+        "case": "check_empty",
+        "seconds": 1.5,
+        "answer": "{\"score\": 3.0, \"confidence\": 0.6, \"evidence_ids\": [], \"reason\": \"No evidence directly supports a score.\"}",
+        "valid_json": true,
+        "parsed": {
+          "score": 3.0,
+          "confidence": 0.6,
+          "evidence_ids": [],
+          "reason": "No evidence directly supports a score."
+        }
+      }
+    ]
+  }
+}
