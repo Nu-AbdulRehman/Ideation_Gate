@@ -44,10 +44,6 @@ Feats = dict[str, Any]
 DIRECT = 0.75  # M7's competitor line, config/analyst.yaml `competitor_cosine`
 
 
-def _ratio(f: Feats) -> float:
-    return float(f["effort_hours"]) / float(f["available_hours"])
-
-
 # (dimension, level) -> [(rule text, feature keys it reads, predicate)]. Mirrors the numbers in
 # the anchors; an example with any of the keys null is skipped (that is what abstain is for).
 FEATURE_RULES: dict[tuple[str, int], list[tuple[str, tuple[str, ...], Any]]] = {
@@ -79,14 +75,23 @@ FEATURE_RULES: dict[tuple[str, int], list[tuple[str, tuple[str, ...], Any]]] = {
             ),
         )
     ],
+    # Feasibility scores skills, compute and components; effort vs hours is M11's gate.
     ("feasibility", 5): [
-        ("effort <= 50% of hours", ("effort_hours", "available_hours"), lambda f: _ratio(f) <= 0.5)
+        ("no skills_to_learn", ("skills_to_learn",), lambda f: len(f["skills_to_learn"]) == 0)
     ],
     ("feasibility", 4): [
-        ("effort <= 75% of hours", ("effort_hours", "available_hours"), lambda f: _ratio(f) <= 0.75)
+        (
+            "at most one skill to learn",
+            ("skills_to_learn",),
+            lambda f: len(f["skills_to_learn"]) <= 1,
+        )
     ],
     ("feasibility", 3): [
-        ("effort <= 100% of hours", ("effort_hours", "available_hours"), lambda f: _ratio(f) <= 1.0)
+        (
+            "at most two skills to learn",
+            ("skills_to_learn",),
+            lambda f: len(f["skills_to_learn"]) <= 2,
+        )
     ],
     ("demand_pain", 5): [
         (
@@ -121,6 +126,14 @@ _COUNT_MATCHES_SIMILARITY = (
 DIMENSION_RULES: dict[str, list[tuple[str, tuple[str, ...], Any]]] = {
     "competition": [_COUNT_MATCHES_SIMILARITY],
     "differentiation": [_COUNT_MATCHES_SIMILARITY],
+    # Decision 0008: effort against hours is the M11 gate's job, never a feasibility feature.
+    "feasibility": [
+        (
+            "no effort_hours or available_hours (decision 0008: the M11 gate checks effort)",
+            (),
+            lambda f: "effort_hours" not in f and "available_hours" not in f,
+        )
+    ],
 }
 
 

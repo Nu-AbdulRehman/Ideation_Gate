@@ -151,7 +151,9 @@ def test_wrong_types_are_reported_not_crashing(
         ("competition", 5, {"max_similarity": 0.7}, "max_similarity < 0.6"),
         ("competition", 4, {"n_competitors": 3}, "1-2 direct ones"),
         ("risk", 5, {"personal_data_kinds": ["name"]}, "no personal data"),
-        ("feasibility", 4, {"effort_hours": 160, "available_hours": 200}, "75% of hours"),
+        ("feasibility", 4, {"skills_to_learn": ["a", "b"]}, "at most one skill"),
+        # Decision 0008: effort is the M11 gate's job, so it can't creep back into examples.
+        ("feasibility", 3, {"effort_hours": 160, "available_hours": 200}, "decision 0008"),
         ("demand_pain", 5, {"trend_growth": 0.1}, "trend_growth > 0.2"),
         ("learning", 2, {"skill_overlap": 0.5}, "skill_overlap >= 0.9"),
     ],
