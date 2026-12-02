@@ -8,15 +8,17 @@ scorer: feasibility_learning   # M9 Feasibility-for-this-student scorer
 # Not a floor dimension: the M11 floor applies only to the first five (D§5.3).
 
 anchors:
-  5: "Teaches several skills on the student's interest or to-learn list, and produces a deployed, demoable artefact that stands out on a CV (real users, uncommon technology, or measurable results)."
-  4: "Teaches one or two wanted skills and produces a solid, demoable portfolio piece."
-  3: "Teaches some new skills that are moderately relevant to the student's goal; an average portfolio piece."
-  2: "Mostly skills the student already has; a common project type that shows little new."
-  1: "Little new learning: a tutorial-level clone."
-  0: "Nothing relevant to the student's goal, or mostly non-technical work for a student who wants technical skills."
+  5: "Teaches three or more new skills (skills_to_learn) that match profile_interests, and the evidence shows similar builds end in a deployed, demoable result (a live service, a model with measured results)."
+  4: "Teaches one or two new skills that match profile_interests, and the evidence shows a demoable result."
+  3: "Teaches new skills, but they only partly match profile_interests (an adjacent area), or the result is hard to demo (a background job, a script)."
+  2: "No or almost no new skills (skill_overlap 0.9 or more), in a real but common project type."
+  1: "No new skills, and the evidence shows it is a tutorial-level beginner project."
+  0: "Mostly non-technical work (legwork, sales, content), so there is nothing technical to learn."
 
 guidance:
-  - "Judge against this student's profile (skills, interests, goal), not in general."
+  - "Judge against this student's profile, not in general: new skills are skills_to_learn, and they match when they fall in profile_interests."
+  - "profile_goal is a preset name (startup, portfolio, course_project) and is not a level criterion; the goal's weight preset in M11 already decides how much learning counts."
+  - "Anchors use only what the evidence shows about the build; do not predict outcomes (interviews, users, grades)."
   - "skills_to_learn comes from the Feasibility scorer: skills needed but not in profile.skills."
   - "Evidence shows what the work involves (stack, components, what similar builders learned or showcased)."
   - "No evidence about what building it involves: abstain."
@@ -32,8 +34,8 @@ examples:
       features: {skills_to_learn: [streaming, time-series forecasting, docker], skill_overlap: 0.5}
       evidence:
         - {id: "ex_le5#c0", source: github, quote: "Parsing vendor instrument logs in real time with Kafka, then forecasting availability"}
-        - {id: "ex_le5#c1", source: reddit, quote: "My deployed forecasting side project got me more interviews than my degree"}
-    expected: {score: 5, confidence: 0.65, evidence_ids: ["ex_le5#c0", "ex_le5#c1"], reason: "Teaches streaming and forecasting, both on the student's interests, and yields a deployed, standout project."}
+        - {id: "ex_le5#c1", source: github, quote: "Live demo: availability dashboard with forecast accuracy charts, deployed with Docker"}
+    expected: {score: 5, confidence: 0.65, evidence_ids: ["ex_le5#c0", "ex_le5#c1"], reason: "Teaches streaming, forecasting and Docker, matching data engineering and ML interests, and similar builds ship a live demo."}
   - level: 4
     input:
       idea: "TutorMatch Urdu: tutor marketplace with payments"
@@ -50,7 +52,7 @@ examples:
       features: {skills_to_learn: [task queues], skill_overlap: 0.8}
       evidence:
         - {id: "ex_le3#c0", source: github, quote: "Email reminder scheduling with Celery and Redis"}
-    expected: {score: 3, confidence: 0.55, evidence_ids: ["ex_le3#c0"], reason: "Adds task queues, relevant to backend interest, in an average project."}
+    expected: {score: 3, confidence: 0.55, evidence_ids: ["ex_le3#c0"], reason: "Adds task queues for a backend interest, but a scheduled-reminder service is hard to demo."}
   - level: 2
     input:
       idea: "TaskBoardX: kanban board"
@@ -58,7 +60,7 @@ examples:
       features: {skills_to_learn: [], skill_overlap: 1.0}
       evidence:
         - {id: "ex_le2#c0", source: github, quote: "Kanban board with drag and drop, React and Postgres"}
-    expected: {score: 2, confidence: 0.6, evidence_ids: ["ex_le2#c0"], reason: "Uses only skills the student has, in a common project unrelated to their ML interest."}
+    expected: {score: 2, confidence: 0.6, evidence_ids: ["ex_le2#c0"], reason: "No new skills for this student, in a common but real project type."}
   - level: 1
     input:
       idea: "TodoLite: to-do list app"

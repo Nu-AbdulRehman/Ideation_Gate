@@ -7,8 +7,8 @@ direction: "higher is better for the student (D§5.1: few or weak direct competi
 scorer: competition_differentiation   # M9 Competition & Differentiation scorer
 
 anchors:
-  5: "No direct competitor in the knowledge base (n_competitors 0, max_similarity below 0.6); only adjacent tools exist."
-  4: "One or two weak direct competitors (small, inactive or poorly reviewed); max_similarity below 0.75."
+  5: "No direct competitor in the knowledge base and nothing close (n_competitors 0, max_similarity below 0.6); only adjacent tools exist."
+  4: "At most two direct competitors and all of them weak (small, inactive or poorly reviewed), or no direct competitor but a close adjacent product (max_similarity 0.6 to below 0.75)."
   3: "A few direct competitors with traction, but the niche is not saturated: it is growing or the competitors have documented gaps."
   2: "Several active competitors with good traction; the niche is close to saturated."
   1: "Crowded: many established products, or a dominant incumbent already does this well."
@@ -16,7 +16,7 @@ anchors:
 
 guidance:
   - "A competitor is only one that exists as a card in the knowledge base (G§12). Never name a product from model knowledge."
-  - "Direct competitor = similar core feature for a similar customer (M6 /similar >= 0.75)."
+  - "Direct competitor = similar core feature for a similar customer: max_similarity >= 0.75, the same line M7 uses to count n_competitors (config/analyst.yaml competitor_cosine)."
   - "Niche saturation from M7 lowers the level; a growing niche can raise it by up to 0.5."
   - "Cite the competitor cards (or the evidence that none exist). No such evidence: abstain."
 
@@ -35,7 +35,7 @@ examples:
   - level: 4
     input:
       idea: "TutorMatch Urdu: marketplace for Urdu-speaking O-level tutors"
-      features: {n_competitors: 1, max_similarity: 0.71, nearest_product: "TuitionHub PK", niche_saturation: low}
+      features: {n_competitors: 1, max_similarity: 0.79, nearest_product: "TuitionHub PK", niche_saturation: low}
       evidence:
         - {id: "ex_co4#c0", source: producthunt, quote: "TuitionHub PK: tutor listings for Pakistan, 12 upvotes, last update 2023"}
         - {id: "ex_co4#c1", source: reddit, quote: "TuitionHub barely has any O-level tutors listed"}

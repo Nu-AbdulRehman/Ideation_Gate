@@ -109,3 +109,59 @@ def test_duplicate_anchor_key_is_caught(tmp_path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("anchors:\n", 'anchors:\n  3: "duplicate"\n', 1), encoding="utf-8")
     assert any("duplicate keys" in e for e in check_dir(root))
+
+
+@pytest.mark.parametrize(
+    ("file", "change", "message"),
+    [
+        (
+            "demand_pain",
+            lambda d: d.__setitem__("anchors", ["a", "b"]),
+            "anchors must be a mapping",
+        ),
+        ("demand_pain", lambda d: d["examples"].append("not a mapping"), "list of mappings"),
+        (
+            "demand_pain",
+            lambda d: _first(d, 3)["expected"].__setitem__("evidence_ids", "ex_dp3#c0"),
+            "must be a list of ids",
+        ),
+        (
+            "risk",
+            lambda d: _first(d, 0)["expected"]["risk_flags"].append("legal"),
+            "each risk flag needs",
+        ),
+    ],
+)
+def test_wrong_types_are_reported_not_crashing(
+    tmp_path: Path, file: str, change: Any, message: str
+) -> None:
+    # Review of #25: a non-dict anchors/example or a string evidence_ids used to raise or be
+    # iterated character by character.
+    root = _copy(tmp_path)
+    _edit(root / f"{file}@v1.yaml", change)
+    errs = check_dir(root)
+    assert any(message in e for e in errs), errs
+
+
+@pytest.mark.parametrize(
+    ("file", "level", "features", "message"),
+    [
+        # The two problems the review found by hand: a level-4 competition example below the
+        # direct-competitor line, and a level-5 risk example that stores names.
+        ("competition", 5, {"max_similarity": 0.7}, "max_similarity < 0.6"),
+        ("competition", 4, {"n_competitors": 3}, "n_competitors <= 2"),
+        ("risk", 5, {"personal_data_kinds": ["name"]}, "no personal data"),
+        ("feasibility", 4, {"effort_hours": 160, "available_hours": 200}, "75% of hours"),
+        ("demand_pain", 5, {"trend_growth": 0.1}, "trend_growth > 0.2"),
+        ("learning", 2, {"skill_overlap": 0.5}, "skill_overlap >= 0.9"),
+    ],
+)
+def test_example_features_must_fit_their_anchor(
+    tmp_path: Path, file: str, level: int, features: dict[str, Any], message: str
+) -> None:
+    root = _copy(tmp_path)
+    _edit(
+        root / f"{file}@v1.yaml", lambda d: _first(d, level)["input"]["features"].update(features)
+    )
+    errs = check_dir(root)
+    assert any(message in e and f"level-{level}" in e for e in errs), errs

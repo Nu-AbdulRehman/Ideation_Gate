@@ -9,16 +9,17 @@ scorer: competition_differentiation   # M9 Competition & Differentiation scorer
 
 anchors:
   5: "A clear gap that no product in the knowledge base addresses, users explicitly ask for it in 3+ sources, and it is hard to copy quickly (data, integration or domain access)."
-  4: "A clear gap that users ask for and no product in the knowledge base addresses, but an incumbent could copy it easily."
-  3: "A meaningful angle (segment, locale, integration or workflow) backed by at least one complaint about existing products."
-  2: "A minor angle (UI, price, platform) with weak evidence that users care."
-  1: "Near-identical to an existing product; the difference is cosmetic."
+  4: "A clear gap that 2+ independent sources ask for and no product in the knowledge base addresses, but an incumbent could copy it easily."
+  3: "A meaningful angle (segment, locale, integration or workflow) backed by one source: a complaint about existing products or a request they don't meet."
+  2: "A minor angle (UI, theme, price, platform) on the same core features, and at least one source says users want that angle."
+  1: "Near-identical to an existing product, with a stated difference (UI, price, platform) that no evidence shows users care about."
   0: "Same core features for the same customer as an existing product (a clone), with no stated difference."
 
 guidance:
   - "The gap must come from evidence (complaints about existing products, unanswered requests), not from the idea pitch."
   - "Compare against the competitor cards the Competition scorer found; name the product the idea differs from."
-  - "Score 3 is the duplicate-gate line: give 3+ only when a complaint about the existing product supports the angle."
+  - "Score 3 is the duplicate-gate line: give 3+ only when a complaint or unmet request about existing products supports the angle; count independent sources for 4 and 5."
+  - "2 vs 1: both are minor differences; 2 needs a source saying users want it, 1 has none (or evidence that the difference is already free elsewhere)."
   - "No evidence about existing products or user requests: abstain."
 
 features: [n_competitors, max_similarity, nearest_product, gap_mentions]
@@ -59,7 +60,7 @@ examples:
       evidence:
         - {id: "ex_di2#c0", source: reddit, quote: "Wish more habit apps had a proper dark mode"}
         - {id: "ex_di2#c1", source: producthunt, quote: "StreakIt: habit tracker with themes"}
-    expected: {score: 2, confidence: 0.6, evidence_ids: ["ex_di2#c0", "ex_di2#c1"], reason: "A UI angle with weak evidence, and StreakIt already offers themes."}
+    expected: {score: 2, confidence: 0.6, evidence_ids: ["ex_di2#c0", "ex_di2#c1"], reason: "A minor UI angle that one user asks for, on the same core features as StreakIt."}
   - level: 1
     input:
       idea: "TaskBoardX: kanban board for teams, cheaper than BoardFlow"
@@ -67,7 +68,7 @@ examples:
       evidence:
         - {id: "ex_di1#c0", source: producthunt, quote: "BoardFlow: kanban boards, free tier for small teams"}
         - {id: "ex_di1#c1", source: producthunt, quote: "Three open-source kanban tools offer the same for free"}
-    expected: {score: 1, confidence: 0.7, evidence_ids: ["ex_di1#c0", "ex_di1#c1"], reason: "Near-identical to BoardFlow and its free alternatives; only the price differs."}
+    expected: {score: 1, confidence: 0.7, evidence_ids: ["ex_di1#c0", "ex_di1#c1"], reason: "Near-identical to BoardFlow; the only difference is price, and free alternatives show no one needs a cheaper one."}
   - level: 0
     input:
       idea: "GitDigest: weekly email summary of your GitHub repos"
