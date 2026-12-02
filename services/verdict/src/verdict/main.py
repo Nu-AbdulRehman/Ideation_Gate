@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any
+import logging
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from common.app import make_app
+from fastapi import FastAPI, HTTPException
 
 from verdict.config import load_settings
 from verdict.engine import ConfigError, VerdictConfig, challenge, evaluate, load_config
 from verdict.schemas import ChallengeRequest, ChallengeResult, Verdict, VerdictInput, WhatIfRequest
+
+log = logging.getLogger("verdict")
+
+
+class ConfigNotLoaded(RuntimeError):
+    """/ready names the `verdict-config` dependency; the reason goes to the log, not the body."""
 
 
 def create_app(config_path: str | None = None) -> FastAPI:
@@ -21,39 +26,20 @@ def create_app(config_path: str | None = None) -> FastAPI:
         cfg = load_config(path)
     except ConfigError as exc:  # stay up so /ready can say why; /health stays green
         config_error = str(exc)
+        log.error("verdict config not loaded: %s", config_error)
 
-    app = FastAPI(title="verdict (M11)", version="0.1.0")
+    async def config_loaded() -> None:
+        if cfg is None:
+            raise ConfigNotLoaded(config_error)
 
-    @app.exception_handler(RequestValidationError)
-    async def invalid_request(_req: Request, exc: RequestValidationError) -> JSONResponse:
-        # Never echo the input back: it may be non-JSON (inf/NaN) or private (CLAUDE.md §1.21).
-        errors = [
-            {"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")}
-            for e in exc.errors()
-        ]
-        return JSONResponse(status_code=422, content={"detail": errors})
+    # make_app gives /health, /ready, /metrics, request and run ids, and error bodies
+    # without input echo or stack traces (CLAUDE.md §1.17, §1.21).
+    app = make_app("verdict", ready_checks={"verdict-config": config_loaded})
 
     def rules() -> VerdictConfig:
         if cfg is None:
             raise HTTPException(status_code=503, detail="verdict config not loaded; see /ready")
         return cfg
-
-    @app.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}  # touches no dependency (CLAUDE.md §1.17)
-
-    @app.get("/ready", response_model=None)
-    def ready() -> dict[str, Any] | JSONResponse:
-        if cfg is None:
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "status": "not_ready",
-                    "dependency": "verdict-config",
-                    "error": config_error,
-                },
-            )
-        return {"status": "ready", "engine": cfg.engine_version, "weights": cfg.weights_version}
 
     @app.post("/verdict")
     def verdict(body: VerdictInput) -> Verdict:

@@ -1,4 +1,7 @@
-"""Sensitivity check (D§5.3): each weight +/-20 % and the least confident score +/-1."""
+"""Sensitivity check (D§5.3): each weight +/-20 % and the least confident score +/-1.
+
+A changed score can also change a gate (the duplicate gate reads differentiation), so the
+score runs go through the gates again; a weight change can't touch a gate."""
 
 from __future__ import annotations
 
@@ -6,10 +9,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
+from verdict.engine.gates import check_gates, first_failure
 from verdict.engine.numbers import ZERO, clamp, fmt, fmt_score
 from verdict.engine.rules import VerdictConfig
 from verdict.engine.scoring import Values, Weights, classify
-from verdict.schemas import DIMENSIONS, Dimension, DimensionScore, VerdictLabel
+from verdict.schemas import DIMENSIONS, Dimension, DimensionScore, VerdictInput, VerdictLabel
 
 
 def perturbed_weights(
@@ -39,12 +43,13 @@ class Run:
 
 
 def sensitivity_runs(
-    scores: Mapping[Dimension, DimensionScore],
+    inp: VerdictInput,
     values: Values,
     weights: Weights,
     cfg: VerdictConfig,
 ) -> list[Run]:
     s = cfg.sensitivity
+    scores = inp.score_map()
     runs: list[Run] = []
     for d in DIMENSIONS:
         for factor in (1 + s.weight_delta, 1 - s.weight_delta):
@@ -57,10 +62,15 @@ def sensitivity_runs(
             moved = clamp(values[lc] + sign * s.score_delta)
             v2 = {**values, lc: moved}
             c = classify(v2, weights, cfg)
+            changed = inp.with_scores({lc: scores[lc].model_copy(update={"score": float(moved)})})
+            failed = first_failure(check_gates(changed, cfg))
+            label = failed.verdict_on_fail if failed is not None else c.verdict
+            note = f", {failed.name} gate fails" if failed is not None else ""
             runs.append(
                 Run(
-                    f"{lc} score {fmt_score(values[lc])} -> {fmt_score(moved)} (least confident)",
-                    c.verdict,
+                    f"{lc} score {fmt_score(values[lc])} -> {fmt_score(moved)} "
+                    f"(least confident{note})",
+                    label,
                     c.score,
                 )
             )

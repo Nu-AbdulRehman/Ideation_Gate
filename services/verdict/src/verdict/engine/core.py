@@ -84,7 +84,7 @@ def evaluate_core(inp: VerdictInput, cfg: VerdictConfig) -> Core:
             missing,
         )
 
-    runs = sensitivity_runs(scores, values, weights, cfg)
+    runs = sensitivity_runs(inp, values, weights, cfg)
     flips = [r for r in runs if r.verdict != c.verdict]
     stability: Stability = "BORDERLINE" if flips else "STABLE"
     return Core(c.verdict, stability, confidence, gates, None, False, c, weights, runs, flips, None)
