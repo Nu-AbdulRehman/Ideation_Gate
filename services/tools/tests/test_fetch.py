@@ -63,15 +63,25 @@ def test_errors_are_not_cached(make_client, upstream):
 
 
 def test_rate_limit_waits_briefly_then_refuses(make_client, upstream):
-    # api.github.com: rate 0.4/s, burst 2 -> window 5 s; a third request can't wait <= 2 s.
+    # api.github.com: rate 0.15/s, burst 1 -> window ~6.7 s; a second request can't wait <= 2 s.
     upstream.on("api.github.com/search/repositories", httpx.Response(200, json={"items": []}))
     c = make_client()
-    for q in ("a", "b"):
-        assert _fetch(c, "https://api.github.com/search/repositories", "github",
-                      params={"q": q}).status_code == 200
-    r = _fetch(c, "https://api.github.com/search/repositories", "github", params={"q": "c"})
+    assert _fetch(c, "https://api.github.com/search/repositories", "github",
+                  params={"q": "a"}).status_code == 200
+    r = _fetch(c, "https://api.github.com/search/repositories", "github", params={"q": "b"})
     assert r.status_code == 429 and r.json()["error"] == "rate_limited"
     assert int(r.headers["Retry-After"]) >= 1
+
+
+def test_rate_limit_short_wait_is_absorbed(make_client, upstream):
+    # hn.algolia.com: rate 2/s, burst 4 -> window 2 s: the 5th request waits, then goes.
+    upstream.on("hn.algolia.com/api/v1/search_by_date", httpx.Response(200, json={}))
+    c = make_client()
+    store = c.app.state.fetcher.store
+    times = iter([1_000_000.0] * 5 + [1_000_002.5])
+    store.clock = lambda: next(times)
+    codes = [_fetch(c, HN, params={"p": i}).status_code for i in range(5)]
+    assert codes == [200] * 5 and len(c.sleeps) == 1 and 0 < c.sleeps[0] <= 2
 
 
 def test_poisoned_page_is_sanitised_and_counted(make_client, upstream):

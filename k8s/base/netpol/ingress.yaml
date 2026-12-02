@@ -1,0 +1,28 @@
+# Inbound: pods accept traffic only from pods in this namespace; the gateway also accepts
+# the ingress controller (Traefik runs in kube-system on k3s). The UI reaches the API only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-ingress }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-ingress-intra-namespace }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: {} }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-ingress-controller }
+spec:
+  podSelector: { matchExpressions: [{ key: app, operator: In, values: [gateway, ui] }] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+      ports: [{ protocol: TCP, port: 8000 }, { protocol: TCP, port: 8080 }]

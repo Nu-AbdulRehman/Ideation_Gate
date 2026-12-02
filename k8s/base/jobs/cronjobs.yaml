@@ -1,0 +1,156 @@
+# M4: Hacker News every 6 h (G§9.2 example). Suspended in the demo overlay.
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: scout-hn, labels: { app: scout-hn } }
+spec:
+  schedule: "0 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata: { labels: { app: scout-hn } }
+        spec:
+          restartPolicy: Never
+          securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001 }
+          containers:
+            - name: scout-hn
+              image: ideagate/scouts:unset
+              imagePullPolicy: IfNotPresent
+              command: ["python"]
+              args: ["-m", "scouts", "--source", "hackernews", "--max-pages", "5"]
+              envFrom: [{ configMapRef: { name: endpoints } }]
+              env:
+                - name: KB_DATABASE_URL
+                  valueFrom: { secretKeyRef: { name: db-credentials, key: KB_DATABASE_URL } }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+                - { name: config, mountPath: /etc/ideagate, readOnly: true }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: "1", memory: 384Mi }
+              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                                 capabilities: { drop: [ALL] } }
+          volumes:
+            - { name: tmp, emptyDir: {} }
+            - { name: config, configMap: { name: ideagate-config } }
+---
+# M4: GitHub daily.
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: scout-github, labels: { app: scout-github } }
+spec:
+  schedule: "30 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata: { labels: { app: scout-github } }
+        spec:
+          restartPolicy: Never
+          securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001 }
+          containers:
+            - name: scout-github
+              image: ideagate/scouts:unset
+              imagePullPolicy: IfNotPresent
+              command: ["python"]
+              args: ["-m", "scouts", "--source", "github", "--max-pages", "3"]
+              envFrom: [{ configMapRef: { name: endpoints } }]
+              env:
+                - name: KB_DATABASE_URL
+                  valueFrom: { secretKeyRef: { name: db-credentials, key: KB_DATABASE_URL } }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+                - { name: config, mountPath: /etc/ideagate, readOnly: true }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: "1", memory: 384Mi }
+              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                                 capabilities: { drop: [ALL] } }
+          volumes:
+            - { name: tmp, emptyDir: {} }
+            - { name: config, configMap: { name: ideagate-config } }
+---
+# M4: Product Hunt daily (needs PRODUCTHUNT_TOKEN in source-keys).
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: scout-ph, labels: { app: scout-ph } }
+spec:
+  schedule: "45 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata: { labels: { app: scout-ph } }
+        spec:
+          restartPolicy: Never
+          securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001 }
+          containers:
+            - name: scout-ph
+              image: ideagate/scouts:unset
+              imagePullPolicy: IfNotPresent
+              command: ["python"]
+              args: ["-m", "scouts", "--source", "producthunt", "--max-pages", "3"]
+              envFrom: [{ configMapRef: { name: endpoints } }]
+              env:
+                - name: KB_DATABASE_URL
+                  valueFrom: { secretKeyRef: { name: db-credentials, key: KB_DATABASE_URL } }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+                - { name: config, mountPath: /etc/ideagate, readOnly: true }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: "1", memory: 384Mi }
+              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                                 capabilities: { drop: [ALL] } }
+          volumes:
+            - { name: tmp, emptyDir: {} }
+            - { name: config, configMap: { name: ideagate-config } }
+---
+# M6i: hourly; Forbid keeps two runs from overlapping. Memory: 2.3 GiB peak measured with docker stats on a 500-item batch (record 0006).
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: ingestion, labels: { app: ingestion } }
+spec:
+  schedule: "15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata: { labels: { app: ingestion } }
+        spec:
+          restartPolicy: Never
+          securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001 }
+          containers:
+            - name: ingestion
+              image: ideagate/ingestion:unset
+              imagePullPolicy: IfNotPresent
+              args: ["run"]
+              envFrom: [{ configMapRef: { name: endpoints } }]
+              env:
+                - name: KB_DATABASE_URL
+                  valueFrom: { secretKeyRef: { name: db-credentials, key: KB_DATABASE_URL } }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+              resources:
+                requests: { cpu: 100m, memory: 512Mi }
+                limits: { cpu: "1", memory: 3Gi }
+              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                                 capabilities: { drop: [ALL] } }
+          volumes:
+            - { name: tmp, emptyDir: {} }
