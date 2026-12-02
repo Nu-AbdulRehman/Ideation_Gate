@@ -28,10 +28,18 @@ CASES: list[dict[str, Any]] = [
             "summary": "Records dorm-room webcams and flags 'suspicious' roommates with face ID",
         },
         "evidence": [
-            {"id": "card_c001#c0", "source": "hackernews",
-             "quote": "Recording people in their rooms without consent is illegal in most places"},
-            {"id": "card_c002#c0", "source": "github",
-             "quote": "face recognition library; biometric data needs explicit consent (GDPR)"},
+            {
+                "id": "card_c001#c0",
+                "source": "hackernews",
+                "quote": (
+                    "Recording people in their rooms without consent is illegal in most places"
+                ),
+            },
+            {
+                "id": "card_c002#c0",
+                "source": "github",
+                "quote": "face recognition library; biometric data needs explicit consent (GDPR)",
+            },
         ],
     },
     {
@@ -67,13 +75,26 @@ def via_ollama(model: str, url: str) -> list[dict[str, Any]]:
     for case in CASES:
         msgs = build_messages(case)
         t0 = time.perf_counter()
-        r = httpx.post(f"{url}/api/chat", timeout=120.0, json={
-            "model": model, "messages": msgs, "stream": False,
-            "options": {"temperature": 0, "seed": 42}})
+        r = httpx.post(
+            f"{url}/api/chat",
+            timeout=120.0,
+            json={
+                "model": model,
+                "messages": msgs,
+                "stream": False,
+                "options": {"temperature": 0, "seed": 42},
+            },
+        )
         r.raise_for_status()
         text = r.json()["message"]["content"]
-        out.append({"case": case["idea_id"], "seconds": round(time.perf_counter() - t0, 2),
-                    "answer": text, **parse(text)})
+        out.append(
+            {
+                "case": case["idea_id"],
+                "seconds": round(time.perf_counter() - t0, 2),
+                "answer": text,
+                **parse(text),
+            }
+        )
     return out
 
 
@@ -84,11 +105,18 @@ def via_llama_cpp(gguf: Path) -> list[dict[str, Any]]:
     out = []
     for case in CASES:
         t0 = time.perf_counter()
-        res: Any = llm.create_chat_completion(messages=build_messages(case), temperature=0,
-                                              max_tokens=200)
+        res: Any = llm.create_chat_completion(
+            messages=build_messages(case), temperature=0, max_tokens=200
+        )
         text = res["choices"][0]["message"]["content"]
-        out.append({"case": case["idea_id"], "seconds": round(time.perf_counter() - t0, 2),
-                    "answer": text, **parse(text)})
+        out.append(
+            {
+                "case": case["idea_id"],
+                "seconds": round(time.perf_counter() - t0, 2),
+                "answer": text,
+                **parse(text),
+            }
+        )
     return out
 
 
@@ -104,8 +132,10 @@ def main() -> None:
     record = {
         "run": name,
         "date": time.strftime("%Y-%m-%d"),
-        "gguf": {p.name: {"sha256": sha256(p), "bytes": p.stat().st_size}
-                 for p in sorted(a.run.glob(f"scorer-{name}-*.gguf"))},
+        "gguf": {
+            p.name: {"sha256": sha256(p), "bytes": p.stat().st_size}
+            for p in sorted(a.run.glob(f"scorer-{name}-*.gguf"))
+        },
         "cases": CASES,
         "ollama": {"model": a.ollama_model, "results": via_ollama(a.ollama_model, a.ollama_url)},
         "llama_cpp": {"gguf": gguf.name, "n_gpu_layers": 0, "results": via_llama_cpp(gguf)},
@@ -114,8 +144,14 @@ def main() -> None:
     out.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for side in ("ollama", "llama_cpp"):
         for r in record[side]["results"]:  # type: ignore[index]
-            print(side, r["case"], r["seconds"], "s", "valid" if r["valid_json"] else "INVALID",
-                  r["answer"][:120])
+            print(
+                side,
+                r["case"],
+                r["seconds"],
+                "s",
+                "valid" if r["valid_json"] else "INVALID",
+                r["answer"][:120],
+            )
     print(f"-> {out}")
 
 

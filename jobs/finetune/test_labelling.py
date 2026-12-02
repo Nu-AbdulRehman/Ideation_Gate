@@ -16,17 +16,29 @@ PROMPT = lw.load_prompt(lw.LABELLER_PROMPT)
 
 
 def _card(i: int, product: bool = True) -> dict[str, Any]:
-    return {"id": f"card_{i:012x}", "name": f"Tool {i}", "is_product": product,
-            "is_complaint": not product,
-            "summary": f"A long enough summary for product number {i} about invoices",
-            "problem": f"People keep losing invoices and chasing late payments, case {i}",
-            "customer": "freelancers"}
+    return {
+        "id": f"card_{i:012x}",
+        "name": f"Tool {i}",
+        "is_product": product,
+        "is_complaint": not product,
+        "summary": f"A long enough summary for product number {i} about invoices",
+        "problem": f"People keep losing invoices and chasing late payments, case {i}",
+        "customer": "freelancers",
+    }
 
 
 def _search(cards: list[dict[str, Any]]) -> bd.Search:
     def search(_q: str, k: int) -> list[dict[str, Any]]:
-        return [{"evidence_id": f"{c['id']}#c0", "card_id": c["id"], "source": "hackernews",
-                 "quote": f"quote\nfrom {c['name']}"} for c in cards[:k]]
+        return [
+            {
+                "evidence_id": f"{c['id']}#c0",
+                "card_id": c["id"],
+                "source": "hackernews",
+                "quote": f"quote\nfrom {c['name']}",
+            }
+            for c in cards[:k]
+        ]
+
     return search
 
 
@@ -53,8 +65,12 @@ def test_build_is_deterministic() -> None:
 def test_labelled_set_ideas_are_excluded(tmp_path: Path) -> None:
     cards = [_card(i) for i in range(20)]
     (tmp_path / "set.jsonl").write_text(
-        json.dumps({"card_id": cards[0]["id"]}) + "\n"
-        + json.dumps({"idea": {"title": "Tool 1"}}) + "\n", encoding="utf-8")
+        json.dumps({"card_id": cards[0]["id"]})
+        + "\n"
+        + json.dumps({"idea": {"title": "Tool 1"}})
+        + "\n",
+        encoding="utf-8",
+    )
     rows = _build(cards, 18, exclude=bd.excluded_ideas(tmp_path))
     used = {r["meta"]["card_id"] for r in rows}
     assert cards[0]["id"] not in used and cards[1]["id"] not in used
@@ -66,9 +82,11 @@ def test_short_cards_make_no_idea() -> None:
 
 
 def test_features_count_cards_not_chunks() -> None:
-    ev = [{"id": "card_a#c0", "source": "github", "quote": "x", "is_complaint": True},
-          {"id": "card_a#c1", "source": "github", "quote": "y"},
-          {"id": "card_b#c0", "source": "hackernews", "quote": "z"}]
+    ev = [
+        {"id": "card_a#c0", "source": "github", "quote": "x", "is_complaint": True},
+        {"id": "card_a#c1", "source": "github", "quote": "y"},
+        {"id": "card_b#c0", "source": "hackernews", "quote": "z"},
+    ]
     assert feats.evidence_counts(ev) == {"n_sources": 2, "n_platforms": 2, "complaint_count": 1}
 
 
@@ -92,44 +110,68 @@ IDS = ["card_a#c0", "card_b#c0"]
 @pytest.mark.parametrize(
     ("answer", "score", "ids", "fixes"),
     [
-        ({"score": 3.2, "confidence": 0.7, "evidence_ids": ["card_a#c0"], "reason": "r"},
-         3.0, ["card_a#c0"], ["rounded_score"]),
-        ({"score": 4, "confidence": 0.7, "evidence_ids": ["made_up#c1"], "reason": "r"},
-         None, [], ["dropped_unknown_ids", "score_without_ids_to_abstain"]),
-        ({"score": 9, "confidence": 2, "evidence_ids": IDS, "reason": "r"},
-         5.0, IDS, ["rounded_score"]),
-        ({"score": None, "confidence": 0.2, "evidence_ids": [], "reason": "off-topic"},
-         None, [], []),
+        (
+            {"score": 3.2, "confidence": 0.7, "evidence_ids": ["card_a#c0"], "reason": "r"},
+            3.0,
+            ["card_a#c0"],
+            ["rounded_score"],
+        ),
+        (
+            {"score": 4, "confidence": 0.7, "evidence_ids": ["made_up#c1"], "reason": "r"},
+            None,
+            [],
+            ["dropped_unknown_ids", "score_without_ids_to_abstain"],
+        ),
+        (
+            {"score": 9, "confidence": 2, "evidence_ids": IDS, "reason": "r"},
+            5.0,
+            IDS,
+            ["rounded_score"],
+        ),
+        (
+            {"score": None, "confidence": 0.2, "evidence_ids": [], "reason": "off-topic"},
+            None,
+            [],
+            [],
+        ),
     ],
 )
-def test_check_repairs_labels(answer: dict[str, Any], score: float | None, ids: list[str],
-                              fixes: list[str]) -> None:
+def test_check_repairs_labels(
+    answer: dict[str, Any], score: float | None, ids: list[str], fixes: list[str]
+) -> None:
     label, got = lw.check(json.dumps(answer), IDS)
     assert (label["score"], label["evidence_ids"], got) == (score, ids, fixes)
     assert 0 <= label["confidence"] <= 1
 
 
-@pytest.mark.parametrize("raw", [
-    "not json",
-    "[1]",
-    ('{"score": "high", "confidence": 1, "evidence_ids": [], "reason": "r"}'),
-    ('{"score": 1, "confidence": 0.5, "evidence_ids": ["card_a#c0"], "reason": " "}'),
-])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json",
+        "[1]",
+        ('{"score": "high", "confidence": 1, "evidence_ids": [], "reason": "r"}'),
+        ('{"score": 1, "confidence": 0.5, "evidence_ids": ["card_a#c0"], "reason": " "}'),
+    ],
+)
 def test_check_rejects_unusable_answers(raw: str) -> None:
     with pytest.raises((ValueError, TypeError)):
         lw.check(raw, IDS)
 
 
 def _row(i: int, dim: str = "demand_pain") -> dict[str, Any]:
-    return {"idea_id": f"idea_{i}", "dimension": dim, "rubric_version": f"{dim}@v1",
-            "idea": {"title": "T", "summary": "S"}, "features": {},
-            "evidence": [{"id": "card_a#c0", "source": "github", "quote": "q"}]}
+    return {
+        "idea_id": f"idea_{i}",
+        "dimension": dim,
+        "rubric_version": f"{dim}@v1",
+        "idea": {"title": "T", "summary": "S"},
+        "features": {},
+        "evidence": [{"id": "card_a#c0", "source": "github", "quote": "q"}],
+    }
 
 
 def test_run_is_resume_safe_and_retries_once(tmp_path: Path) -> None:
     calls: list[int] = []
-    good = json.dumps({"score": 2, "confidence": 0.5, "evidence_ids": ["card_a#c0"],
-                       "reason": "r"})
+    good = json.dumps({"score": 2, "confidence": 0.5, "evidence_ids": ["card_a#c0"], "reason": "r"})
 
     def chat(msgs: list[dict[str, str]], fmt: dict[str, Any]) -> str:
         calls.append(1)
@@ -150,8 +192,9 @@ def test_run_is_resume_safe_and_retries_once(tmp_path: Path) -> None:
 
 def test_failing_row_goes_to_errors_not_dataset(tmp_path: Path) -> None:
     out, err = tmp_path / "l.jsonl", tmp_path / "e.jsonl"
-    n = lw.run([_row(1)], RUBRICS, lambda _m, _f: "nope", out, err, "t", PROMPT,
-               log=lambda _m: None)
+    n = lw.run(
+        [_row(1)], RUBRICS, lambda _m, _f: "nope", out, err, "t", PROMPT, log=lambda _m: None
+    )
     assert n == 0 and out.read_text() == ""
     assert "error" in json.loads(err.read_text())
 
@@ -163,8 +206,15 @@ def test_every_dimension_has_a_rubric_prompt() -> None:
 
 
 def _labelled(i: int) -> dict[str, Any]:
-    return {**_row(i), "label": {"score": 3.0, "confidence": 0.6,
-                                 "evidence_ids": ["card_a#c0"], "reason": "draft"}}
+    return {
+        **_row(i),
+        "label": {
+            "score": 3.0,
+            "confidence": 0.6,
+            "evidence_ids": ["card_a#c0"],
+            "reason": "draft",
+        },
+    }
 
 
 def _answers(*xs: str) -> Any:
@@ -190,18 +240,30 @@ def test_review_accept_edit_and_resume(tmp_path: Path) -> None:
 
 
 def test_review_refuses_foreign_ids_and_score_without_ids(
-        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     import review_cli as rc
 
     out = tmp_path / "c.jsonl"
-    ask = _answers("e",
-                   "4", "made_up#c0",                   # id not in the evidence: asked again
-                   "4", "-",                            # score with no ids: asked again
-                   "2", "card_a#c0", "fixed", "0.9")    # valid
+    ask = _answers(
+        "e",
+        "4",
+        "made_up#c0",  # id not in the evidence: asked again
+        "4",
+        "-",  # score with no ids: asked again
+        "2",
+        "card_a#c0",
+        "fixed",
+        "0.9",
+    )  # valid
     assert rc.review([_labelled(1)], RUBRICS, "x", out, ask=ask, say=lambda _m: None) == 1
     label = json.loads(out.read_text())["label"]
-    assert label == {"score": 2.0, "confidence": 0.9, "evidence_ids": ["card_a#c0"],
-                     "reason": "fixed"}
+    assert label == {
+        "score": 2.0,
+        "confidence": 0.9,
+        "evidence_ids": ["card_a#c0"],
+        "reason": "fixed",
+    }
     printed = capsys.readouterr().out
     assert "not in this row's evidence" in printed and "a score needs evidence ids" in printed
 
@@ -239,10 +301,19 @@ def test_training_rows_carry_the_rubric_anchors(tmp_path: Path) -> None:
     [
         ("google sheets javascript apiary", feats.SKILLS, ["javascript"]),  # not go/java/api
         ("taxonomy of minority tradingcards", feats.REGULATED, []),  # not tax/minor/trading
-        ("built in go and java with c++ and ci/cd", feats.SKILLS, ["ci/cd", "go", "java", "c++"]),
+        (
+            "built in golang and java with c++ and ci/cd",
+            feats.SKILLS,
+            ["ci/cd", "golang", "java", "c++"],
+        ),
         ("two apis", feats.SKILLS, ["api"]),  # plural
-        ("diagnosis for kids, taxes, a therapist", feats.REGULATED,
-         ["diagnos", "therap", "tax", "kid"]),  # stems and plurals
+        (
+            "diagnosis for kids, taxes, a therapist",
+            feats.REGULATED,
+            ["diagnos", "therap", "tax", "kid"],
+        ),  # stems and plurals
+        ("let's go to market and investigate cryptography", feats.SKILLS + feats.REGULATED, []),
+        ("investors in cryptocurrencies", feats.REGULATED, ["investor", "cryptocurrenc"]),
         ("share on facebook", ("face",), []),
         ("users who face this problem", feats.PERSONAL_DATA["biometric"], []),
         ("unlock with face id", feats.PERSONAL_DATA["biometric"], ["face id"]),
@@ -260,15 +331,15 @@ def test_skills_to_learn_has_no_substring_hits() -> None:
 
 def test_retry_sends_the_validation_error_back(tmp_path: Path) -> None:
     seen: list[list[dict[str, str]]] = []
-    good = json.dumps({"score": 2, "confidence": 0.5, "evidence_ids": ["card_a#c0"],
-                       "reason": "r"})
+    good = json.dumps({"score": 2, "confidence": 0.5, "evidence_ids": ["card_a#c0"], "reason": "r"})
 
     def chat(msgs: list[dict[str, str]], _fmt: dict[str, Any]) -> str:
         seen.append(msgs)
         return "not json" if len(seen) == 1 else good
 
-    lw.run([_row(1)], RUBRICS, chat, tmp_path / "l", tmp_path / "e", "t", PROMPT,
-           log=lambda _m: None)
+    lw.run(
+        [_row(1)], RUBRICS, chat, tmp_path / "l", tmp_path / "e", "t", PROMPT, log=lambda _m: None
+    )
     assert len(seen) == 2 and len(seen[1]) == len(seen[0]) + 2
     assert seen[1][-2] == {"role": "assistant", "content": "not json"}
     assert "rejected by the validator" in seen[1][-1]["content"]
@@ -287,8 +358,7 @@ def test_transport_failures_are_not_marked_done_and_stop_the_run(tmp_path: Path)
 
 
 def test_one_transport_failure_skips_only_that_row(tmp_path: Path) -> None:
-    good = json.dumps({"score": 1, "confidence": 0.5, "evidence_ids": ["card_a#c0"],
-                       "reason": "r"})
+    good = json.dumps({"score": 1, "confidence": 0.5, "evidence_ids": ["card_a#c0"], "reason": "r"})
     calls: list[int] = []
 
     def flaky(_m: list[dict[str, str]], _f: dict[str, Any]) -> str:
@@ -298,11 +368,13 @@ def test_one_transport_failure_skips_only_that_row(tmp_path: Path) -> None:
         return good
 
     out, err = tmp_path / "l.jsonl", tmp_path / "e.jsonl"
-    assert lw.run([_row(1), _row(2)], RUBRICS, flaky, out, err, "t", PROMPT,
-                  log=lambda _m: None) == 1
+    assert (
+        lw.run([_row(1), _row(2)], RUBRICS, flaky, out, err, "t", PROMPT, log=lambda _m: None) == 1
+    )
     assert err.read_text() == ""
-    assert lw.run([_row(1), _row(2)], RUBRICS, flaky, out, err, "t", PROMPT,
-                  log=lambda _m: None) == 1  # the failed row is retried on the rerun
+    assert (
+        lw.run([_row(1), _row(2)], RUBRICS, flaky, out, err, "t", PROMPT, log=lambda _m: None) == 1
+    )  # the failed row is retried on the rerun
 
 
 @pytest.mark.parametrize(
@@ -337,8 +409,9 @@ def test_each_row_uses_its_own_rubric_version(tmp_path: Path) -> None:
 
 def test_labelled_set_matches_normalised_titles(tmp_path: Path) -> None:
     cards = [_card(i) for i in range(10)]
-    (tmp_path / "set.jsonl").write_text(json.dumps({"idea": {"title": "  TOOL-3! "}}) + "\n",
-                                        encoding="utf-8")
+    (tmp_path / "set.jsonl").write_text(
+        json.dumps({"idea": {"title": "  TOOL-3! "}}) + "\n", encoding="utf-8"
+    )
     stats: dict[str, int] = {}
     rows = _build(cards, 10, exclude=bd.excluded_ideas(tmp_path), stats=stats)
     assert cards[3]["id"] not in {r["meta"]["card_id"] for r in rows}
@@ -355,28 +428,46 @@ def test_same_product_twice_becomes_one_idea() -> None:
     assert stats["duplicate_titles"] == 1
 
 
-def test_build_refuses_a_missing_labelled_set(tmp_path: Path,
-                                              monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_refuses_a_missing_labelled_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("KB_DATABASE_URL", "postgresql://kb")
     with pytest.raises(SystemExit) as exc:
-        bd.main(["--kb-url", "http://kb", "--out", str(tmp_path / "r.jsonl"),
-                 "--labelled-dir", str(tmp_path / "missing")])
+        bd.main(
+            [
+                "--kb-url",
+                "http://kb",
+                "--out",
+                str(tmp_path / "r.jsonl"),
+                "--labelled-dir",
+                str(tmp_path / "missing"),
+            ]
+        )
     assert exc.value.code == 2
 
 
-def test_build_needs_the_dsn_in_the_environment(tmp_path: Path,
-                                                monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_needs_the_dsn_in_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("KB_DATABASE_URL", raising=False)
     with pytest.raises(SystemExit):
-        bd.main(["--kb-url", "http://kb", "--out", str(tmp_path / "r.jsonl"),
-                 "--no-labelled-set"])
+        bd.main(["--kb-url", "http://kb", "--out", str(tmp_path / "r.jsonl"), "--no-labelled-set"])
 
 
 def _done(i: int, dim: str, score: float | None, **kw: Any) -> dict[str, Any]:
-    return {**_labelled(i), "dimension": dim, "rubric_version": f"{dim}@v1",
-            "label": {"score": score, "confidence": 0.5,
-                      "evidence_ids": [] if score is None else ["card_a#c0"], "reason": "r"},
-            "meta": {"card_id": f"card_{i}"}, **kw}
+    return {
+        **_labelled(i),
+        "dimension": dim,
+        "rubric_version": f"{dim}@v1",
+        "label": {
+            "score": score,
+            "confidence": 0.5,
+            "evidence_ids": [] if score is None else ["card_a#c0"],
+            "reason": "r",
+        },
+        "meta": {"card_id": f"card_{i}"},
+        **kw,
+    }
 
 
 def test_split_puts_checked_ideas_only_in_test() -> None:
@@ -408,8 +499,15 @@ def test_split_cli_writes_chat_train_rows_and_raw_test_rows(tmp_path: Path) -> N
     lab, chk = tmp_path / "l.jsonl", tmp_path / "c.jsonl"
     lab.write_text("".join(json.dumps(_done(i, "risk", 2.0)) + "\n" for i in range(3)))
     chk.write_text(json.dumps(_done(0, "risk", 1.0, checked_by="x")) + "\n")
-    args = ["--labelled", str(lab), "--checked", str(chk), "--out", str(tmp_path),
-            "--no-labelled-set"]
+    args = [
+        "--labelled",
+        str(lab),
+        "--checked",
+        str(chk),
+        "--out",
+        str(tmp_path),
+        "--no-labelled-set",
+    ]
     assert sp.main([*args, "--min-test", "2"]) == 1  # too few checked rows: nothing written
     assert not (tmp_path / "train.jsonl").exists()
     assert sp.main([*args, "--min-test", "1"]) == 0
@@ -432,21 +530,67 @@ def test_review_rejects_non_finite_scores(bad: str) -> None:
 def test_review_ignores_blank_ids_in_a_list(tmp_path: Path) -> None:
     import review_cli as rc
 
-    row = {**_labelled(1), "evidence": [{"id": "card_a#c0", "source": "s", "quote": "q"},
-                                        {"id": "card_b#c0", "source": "s", "quote": "q"}]}
+    row = {
+        **_labelled(1),
+        "evidence": [
+            {"id": "card_a#c0", "source": "s", "quote": "q"},
+            {"id": "card_b#c0", "source": "s", "quote": "q"},
+        ],
+    }
     ask = _answers("e", "2", "card_a#c0, ,card_b#c0", "", "")
-    assert rc.review([row], RUBRICS, "x", tmp_path / "c.jsonl", ask=ask,
-                     say=lambda _m: None) == 1
+    assert rc.review([row], RUBRICS, "x", tmp_path / "c.jsonl", ask=ask, say=lambda _m: None) == 1
     label = json.loads((tmp_path / "c.jsonl").read_text())["label"]
     assert label["evidence_ids"] == ["card_a#c0", "card_b#c0"]
 
 
 def test_complaint_idea_template_adds_no_feature_keywords() -> None:
     # The template's own words must not trigger a feature (it once said "who face ...").
-    idea = bd.idea_from_card({**_card(1, product=False), "problem": "x" * 40,
-                              "name": "y", "customer": "people"})
+    idea = bd.idea_from_card(
+        {**_card(1, product=False), "problem": "x" * 40, "name": "y", "customer": "people"}
+    )
     assert idea is not None
     blank = {"title": "", "summary": ""}
     prof = {"skills": [], "hours_per_week": 1, "weeks_available": 1, "compute": "laptop"}
     for dim in ("risk", "feasibility"):
         assert feats.compute(dim, idea, [], {}, prof) == feats.compute(dim, blank, [], {}, prof)
+
+
+def test_fix_prefix_does_not_hide_a_labelled_set_idea() -> None:
+    import split as sp
+
+    # Re-review of #26: complaint ideas are titled "Fix: <name>" and slipped past title match.
+    row = {"idea": {"title": "Fix: Slow lab booking"}, "meta": {"card_id": "card_x"}}
+    assert sp.in_labelled_set(row, (set(), {bd.norm_title("Slow lab booking")}))
+    named = {"idea": {"title": "A pitch"}, "meta": {"card_id": "c", "card_name": "LabSlot"}}
+    assert sp.in_labelled_set(named, (set(), {"labslot"}))
+    assert bd.norm_title("Fix Everything") == "fix everything"  # only the "Fix:" prefix goes
+
+
+def test_split_cli_reads_one_checked_file_per_reviewer(tmp_path: Path) -> None:
+    import split as sp
+
+    lab = tmp_path / "l.jsonl"
+    lab.write_text("".join(json.dumps(_done(i, "risk", 2.0)) + "\n" for i in range(4)))
+    files = []
+    for i, who in ((0, "a"), (1, "b")):
+        f = tmp_path / f"checked-{who}.jsonl"
+        f.write_text(json.dumps(_done(i, "risk", 1.0, checked_by=who)) + "\n")
+        files.append(str(f))
+    assert (
+        sp.main(
+            [
+                "--labelled",
+                str(lab),
+                "--checked",
+                *files,
+                "--out",
+                str(tmp_path),
+                "--no-labelled-set",
+                "--min-test",
+                "2",
+            ]
+        )
+        == 0
+    )
+    test = (tmp_path / "test.jsonl").read_text().splitlines()
+    assert {json.loads(x)["checked_by"] for x in test} == {"a", "b"}

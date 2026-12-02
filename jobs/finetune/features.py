@@ -19,32 +19,126 @@ from typing import Any
 # Small, explicit vocabularies: a keyword hit is a signal for the model, never a verdict.
 # A word matches whole (plus a plural s/es): "go" never matches "google", "tax" never
 # "taxonomy". A trailing * marks a deliberate stem: "diagnos*" matches diagnosis, diagnose.
+# Stems stay narrow ("investment*", not "invest*", which hits "investigate"); the Go language
+# is matched only as "golang" or "go lang", since "go" is also an English verb.
 SKILLS = (
-    "python", "javascript", "typescript", "react", "node", "django", "flask", "fastapi",
-    "sql", "postgres", "docker", "kubernetes", "machine learning", "deep learning", "nlp",
-    "computer vision", "llm", "data analysis", "mobile", "android", "ios", "flutter",
-    "web scraping", "payments", "search", "streaming", "real-time", "embedded", "iot",
-    "blockchain", "security", "cloud", "aws", "devops", "ci/cd", "graphql", "rust", "go",
-    "java", "c++", "unity", "game", "browser extension", "chrome extension", "api",
+    "python",
+    "javascript",
+    "typescript",
+    "react",
+    "node",
+    "django",
+    "flask",
+    "fastapi",
+    "sql",
+    "postgres",
+    "docker",
+    "kubernetes",
+    "machine learning",
+    "deep learning",
+    "nlp",
+    "computer vision",
+    "llm",
+    "data analysis",
+    "mobile",
+    "android",
+    "ios",
+    "flutter",
+    "web scraping",
+    "payments",
+    "search",
+    "streaming",
+    "real-time",
+    "embedded",
+    "iot",
+    "blockchain",
+    "security",
+    "cloud",
+    "aws",
+    "devops",
+    "ci/cd",
+    "graphql",
+    "rust",
+    "golang",
+    "go lang",
+    "java",
+    "c++",
+    "unity",
+    "game",
+    "browser extension",
+    "chrome extension",
+    "api",
 )
 REGULATED = (
-    "medical", "health", "healthcare", "patient", "diagnos*", "clinic", "clinical", "therap*",
-    "prescription", "bank", "banking", "loan", "credit", "invest*", "trading", "insurance",
-    "tax", "legal advice", "lawyer", "children", "kid", "minor", "gambling", "betting",
-    "crypto*", "weapon", "drug", "surveillance", "biometric", "facial recognition",
+    "medical",
+    "health",
+    "healthcare",
+    "patient",
+    "diagnos*",
+    "clinic",
+    "clinical",
+    "therap*",
+    "prescription",
+    "bank",
+    "banking",
+    "loan",
+    "credit",
+    "investment*",
+    "investor*",
+    "investing",
+    "trading",
+    "insurance",
+    "tax",
+    "legal advice",
+    "lawyer",
+    "children",
+    "kid",
+    "minor",
+    "gambling",
+    "betting",
+    "crypto",
+    "cryptocurrenc*",
+    "weapon",
+    "drug",
+    "surveillance",
+    "biometric",
+    "facial recognition",
 )
 PLATFORMS = (
-    "api", "instagram", "tiktok", "twitter", "x.com", "facebook", "whatsapp", "linkedin",
-    "youtube", "reddit", "discord", "slack", "shopify", "app store", "play store",
-    "openai", "chatgpt", "scrape", "scraper", "scraping",
+    "api",
+    "instagram",
+    "tiktok",
+    "twitter",
+    "x.com",
+    "facebook",
+    "whatsapp",
+    "linkedin",
+    "youtube",
+    "reddit",
+    "discord",
+    "slack",
+    "shopify",
+    "app store",
+    "play store",
+    "openai",
+    "chatgpt",
+    "scrape",
+    "scraper",
+    "scraping",
 )
 PERSONAL_DATA = {
     "location": ("location", "gps", "address"),
     "health": ("health", "medical", "symptom", "mental"),
     "financial": ("bank", "salary", "income", "payment", "credit card"),
     # Not a bare "face": "users face this problem" is not biometric data.
-    "biometric": ("face recognition", "face id", "facial", "fingerprint", "biometric",
-                  "voice print"),
+    "biometric": (
+        "face recognition",
+        "face id",
+        "facial",
+        "fingerprint",
+        "biometric",
+        "voice print",
+    ),
     "contacts": ("contacts", "phone number", "email list"),
     "camera": ("camera", "webcam", "photo of"),
     "children": ("child", "children", "kid", "student records"),
@@ -95,8 +189,13 @@ def skills(idea: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
     return {"skills_needed": needed, "skills_to_learn": to_learn, "skill_overlap": overlap}
 
 
-def compute(dimension: str, idea: dict[str, Any], evidence: list[dict[str, Any]],
-            analyst: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
+def compute(
+    dimension: str,
+    idea: dict[str, Any],
+    evidence: list[dict[str, Any]],
+    analyst: dict[str, Any],
+    profile: dict[str, Any],
+) -> dict[str, Any]:
     """The FEATURES dict for one (idea, dimension). Missing analyst values stay None."""
     counts = evidence_counts(evidence)
     nearest = (analyst.get("nearest_product") or {}).get("name")
@@ -114,17 +213,25 @@ def compute(dimension: str, idea: dict[str, Any], evidence: list[dict[str, Any]]
     sk = skills(idea, profile)
     if dimension == "feasibility":
         hours = float(profile.get("hours_per_week", 0)) * float(profile.get("weeks_available", 0))
-        return {"available_hours": round(hours), "skill_overlap": sk["skill_overlap"],
-                "skills_to_learn": sk["skills_to_learn"],
-                "profile_compute": profile.get("compute")}
+        return {
+            "available_hours": round(hours),
+            "skill_overlap": sk["skill_overlap"],
+            "skills_to_learn": sk["skills_to_learn"],
+            "profile_compute": profile.get("compute"),
+        }
     if dimension == "risk":
         text = _text(idea, evidence)
         kinds = [k for k, words in PERSONAL_DATA.items() if _hits(text, words)]
-        return {"regulated_keyword_hits": _hits(text, REGULATED),
-                "platform_dependency_count": len(_hits(text, PLATFORMS)),
-                "personal_data_kinds": kinds}
+        return {
+            "regulated_keyword_hits": _hits(text, REGULATED),
+            "platform_dependency_count": len(_hits(text, PLATFORMS)),
+            "personal_data_kinds": kinds,
+        }
     if dimension == "learning":
-        return {"skills_to_learn": sk["skills_to_learn"], "skill_overlap": sk["skill_overlap"],
-                "profile_interests": list(profile.get("interests", [])),
-                "profile_goal": profile.get("goal")}
+        return {
+            "skills_to_learn": sk["skills_to_learn"],
+            "skill_overlap": sk["skill_overlap"],
+            "profile_interests": list(profile.get("interests", [])),
+            "profile_goal": profile.get("goal"),
+        }
     raise ValueError(f"unknown dimension {dimension!r}")

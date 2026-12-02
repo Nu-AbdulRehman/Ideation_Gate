@@ -45,20 +45,54 @@ REPO = Path(__file__).resolve().parents[2]
 # Synthetic student profiles for feasibility/learning rows (the dataset needs a profile;
 # real users never enter this file).
 PROFILES: tuple[dict[str, Any], ...] = (
-    {"skills": ["python", "sql", "fastapi"], "hours_per_week": 10, "weeks_available": 8,
-     "compute": "laptop", "goal": "course_project", "interests": ["education", "productivity"]},
-    {"skills": ["javascript", "react", "node"], "hours_per_week": 15, "weeks_available": 12,
-     "compute": "laptop", "goal": "portfolio", "interests": ["devtools", "saas"]},
-    {"skills": ["python", "machine learning", "nlp", "docker"], "hours_per_week": 20,
-     "weeks_available": 16, "compute": "free_gpu", "goal": "startup",
-     "interests": ["ai", "analytics"]},
-    {"skills": ["java", "android"], "hours_per_week": 6, "weeks_available": 6,
-     "compute": "laptop", "goal": "course_project", "interests": ["health", "fitness"]},
-    {"skills": ["python", "data analysis"], "hours_per_week": 8, "weeks_available": 10,
-     "compute": "laptop", "goal": "portfolio", "interests": ["fintech", "automation"]},
-    {"skills": ["typescript", "react", "postgres", "docker", "kubernetes"],
-     "hours_per_week": 25, "weeks_available": 20, "compute": "paid", "goal": "startup",
-     "interests": ["open-source", "self-hosted"]},
+    {
+        "skills": ["python", "sql", "fastapi"],
+        "hours_per_week": 10,
+        "weeks_available": 8,
+        "compute": "laptop",
+        "goal": "course_project",
+        "interests": ["education", "productivity"],
+    },
+    {
+        "skills": ["javascript", "react", "node"],
+        "hours_per_week": 15,
+        "weeks_available": 12,
+        "compute": "laptop",
+        "goal": "portfolio",
+        "interests": ["devtools", "saas"],
+    },
+    {
+        "skills": ["python", "machine learning", "nlp", "docker"],
+        "hours_per_week": 20,
+        "weeks_available": 16,
+        "compute": "free_gpu",
+        "goal": "startup",
+        "interests": ["ai", "analytics"],
+    },
+    {
+        "skills": ["java", "android"],
+        "hours_per_week": 6,
+        "weeks_available": 6,
+        "compute": "laptop",
+        "goal": "course_project",
+        "interests": ["health", "fitness"],
+    },
+    {
+        "skills": ["python", "data analysis"],
+        "hours_per_week": 8,
+        "weeks_available": 10,
+        "compute": "laptop",
+        "goal": "portfolio",
+        "interests": ["fintech", "automation"],
+    },
+    {
+        "skills": ["typescript", "react", "postgres", "docker", "kubernetes"],
+        "hours_per_week": 25,
+        "weeks_available": 20,
+        "compute": "paid",
+        "goal": "startup",
+        "interests": ["open-source", "self-hosted"],
+    },
 )
 
 Search = Callable[[str, int], list[dict[str, Any]]]
@@ -82,14 +116,21 @@ def idea_from_card(card: dict[str, Any]) -> dict[str, Any] | None:
     if len(problem) < 30:
         return None
     who = card.get("customer") or "people"
-    return {"title": f"Fix: {name[:100]}",
-            "summary": f"A tool for {who} with this problem: {problem[:350]}",
-            "kind": "complaint"}
+    return {
+        "title": f"Fix: {name[:100]}",
+        "summary": f"A tool for {who} with this problem: {problem[:350]}",
+        "kind": "complaint",
+    }
 
 
 def norm_title(title: str) -> str:
-    """Lower case, punctuation and extra spaces removed: 'Lab-Slot!' == 'lab slot'."""
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", str(title).lower()).split())
+    """Lower case, punctuation and extra spaces removed: 'Lab-Slot!' == 'lab slot'. The
+    'Fix: ' prefix of complaint-derived ideas is dropped, so 'Fix: Slow lab booking' matches
+    a labelled-set idea titled 'Slow lab booking'."""
+    words = re.sub(r"[^a-z0-9]+", " ", str(title).lower()).split()
+    if len(words) > 1 and words[0] == "fix" and str(title).lower().lstrip().startswith("fix:"):
+        words = words[1:]
+    return " ".join(words)
 
 
 def excluded_ideas(folder: Path) -> tuple[set[str], set[str]]:
@@ -111,21 +152,35 @@ def excluded_ideas(folder: Path) -> tuple[set[str], set[str]]:
     return ids, titles
 
 
-def pick_evidence(items: list[dict[str, Any]], own_card: str, rng: random.Random,
-                  complaints: set[str]) -> list[dict[str, Any]]:
+def pick_evidence(
+    items: list[dict[str, Any]], own_card: str, rng: random.Random, complaints: set[str]
+) -> list[dict[str, Any]]:
     keep = [i for i in items if i["card_id"] != own_card][:MAX_EVIDENCE]
     if len(keep) < MIN_EVIDENCE:
         return []
     n = rng.randint(MIN_EVIDENCE, len(keep))
-    return [{"id": i["evidence_id"], "source": i["source"],
-             "quote": " ".join(str(i["quote"]).split())[:QUOTE_CHARS],
-             "is_complaint": i["card_id"] in complaints} for i in keep[:n]]
+    return [
+        {
+            "id": i["evidence_id"],
+            "source": i["source"],
+            "quote": " ".join(str(i["quote"]).split())[:QUOTE_CHARS],
+            "is_complaint": i["card_id"] in complaints,
+        }
+        for i in keep[:n]
+    ]
 
 
-def build(cards: Iterable[dict[str, Any]], n: int, seed: int, search: Search,
-          analyst: Analyst, complaints_of: Complaints,
-          exclude: tuple[set[str], set[str]] = (set(), set()), rubric_version: int = 1,
-          stats: dict[str, int] | None = None) -> list[dict[str, Any]]:
+def build(
+    cards: Iterable[dict[str, Any]],
+    n: int,
+    seed: int,
+    search: Search,
+    analyst: Analyst,
+    complaints_of: Complaints,
+    exclude: tuple[set[str], set[str]] = (set(), set()),
+    rubric_version: int = 1,
+    stats: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
     """Rows in the prompt.py raw format, without labels. Deterministic for a given seed.
     `stats`, if given, gets the excluded and duplicate-title counts."""
     rng = random.Random(seed)
@@ -170,16 +225,23 @@ def build(cards: Iterable[dict[str, Any]], n: int, seed: int, search: Search,
         an = analyst(text, [e["id"] for e in evidence])
         profile = PROFILES[int(stable_id(card["id"]), 16) % len(PROFILES)]
         idea_out = {"title": idea["title"], "summary": idea["summary"]}
-        rows.append({
-            "idea_id": "idea_" + stable_id(card["id"]),
-            "dimension": dim,
-            "rubric_version": f"{dim}@v{rubric_version}",
-            "idea": idea_out,
-            "features": feats.compute(dim, idea_out, evidence, an, profile),
-            "evidence": [{k: e[k] for k in ("id", "source", "quote")} for e in evidence],
-            "meta": {"card_id": card["id"], "idea_kind": idea["kind"], "weak_evidence": weak,
-                     "profile": profile if dim in ("feasibility", "learning") else None},
-        })
+        rows.append(
+            {
+                "idea_id": "idea_" + stable_id(card["id"]),
+                "dimension": dim,
+                "rubric_version": f"{dim}@v{rubric_version}",
+                "idea": idea_out,
+                "features": feats.compute(dim, idea_out, evidence, an, profile),
+                "evidence": [{k: e[k] for k in ("id", "source", "quote")} for e in evidence],
+                "meta": {
+                    "card_id": card["id"],
+                    "card_name": card.get("name"),
+                    "idea_kind": idea["kind"],
+                    "weak_evidence": weak,
+                    "profile": profile if dim in ("feasibility", "learning") else None,
+                },
+            }
+        )
     return rows
 
 
@@ -193,7 +255,8 @@ def load_cards(dsn: str) -> list[dict[str, Any]]:
     with psycopg.connect(dsn, row_factory=dict_row) as conn:
         rows: list[dict[str, Any]] = conn.execute(
             "SELECT id, name, summary, problem, customer, source, is_product, is_complaint "
-            "FROM cards WHERE is_product OR is_complaint ORDER BY id").fetchall()
+            "FROM cards WHERE is_product OR is_complaint ORDER BY id"
+        ).fetchall()
     return rows
 
 
@@ -203,8 +266,9 @@ def complaints_from_db(dsn: str) -> Complaints:
     conn = psycopg.connect(dsn, autocommit=True)
 
     def lookup(card_ids: list[str]) -> set[str]:
-        rows = conn.execute("SELECT id FROM cards WHERE is_complaint AND id = ANY(%s)",
-                            (card_ids,)).fetchall()
+        rows = conn.execute(
+            "SELECT id FROM cards WHERE is_complaint AND id = ANY(%s)", (card_ids,)
+        ).fetchall()
         return {r[0] for r in rows}
 
     return lookup
@@ -242,45 +306,71 @@ def analyst_features(analyst_url: str | None) -> Analyst:
 
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="build_dataset")
-    p.add_argument("--dsn-env", default="KB_DATABASE_URL",
-                   help="environment variable holding the kb DSN (read-only use)")
+    p.add_argument(
+        "--dsn-env",
+        default="KB_DATABASE_URL",
+        help="environment variable holding the kb DSN (read-only use)",
+    )
     p.add_argument("--kb-url", required=True, help="M6 kb service")
     p.add_argument("--analyst-url", help="M7 analyst service (competition features)")
     p.add_argument("--n", type=int, default=400)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--labelled-dir", type=Path, default=REPO / "eval" / "labelled")
-    p.add_argument("--no-labelled-set", action="store_true",
-                   help="the verdict labelled set doesn't exist yet: build without excluding")
+    p.add_argument(
+        "--no-labelled-set",
+        action="store_true",
+        help="the verdict labelled set doesn't exist yet: build without excluding",
+    )
     p.add_argument("--rubric-version", type=int, default=1)
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
     dsn = os.environ.get(a.dsn_env)
     if not dsn:
         p.error(f"set ${a.dsn_env} to the kb DSN")
-    missing = [d for d in DIMENSIONS
-               if not (REPO / "rubrics" / f"{d}@v{a.rubric_version}.yaml").is_file()]
+    missing = [
+        d for d in DIMENSIONS if not (REPO / "rubrics" / f"{d}@v{a.rubric_version}.yaml").is_file()
+    ]
     if missing:
         p.error(f"no @v{a.rubric_version} rubric for {missing}")
     if a.no_labelled_set:
         exclude: tuple[set[str], set[str]] = (set(), set())
     elif not a.labelled_dir.is_dir():
-        p.error(f"{a.labelled_dir} is missing: the labelled set must be excluded "
-                "(CLAUDE.md §1.13); pass --no-labelled-set only if it doesn't exist yet")
+        p.error(
+            f"{a.labelled_dir} is missing: the labelled set must be excluded "
+            "(CLAUDE.md §1.13); pass --no-labelled-set only if it doesn't exist yet"
+        )
     else:
         exclude = excluded_ideas(a.labelled_dir)
     stats: dict[str, int] = {}
-    rows = build(load_cards(dsn), a.n, a.seed, kb_search(a.kb_url),
-                 analyst_features(a.analyst_url), complaints_from_db(dsn), exclude,
-                 a.rubric_version, stats)
+    rows = build(
+        load_cards(dsn),
+        a.n,
+        a.seed,
+        kb_search(a.kb_url),
+        analyst_features(a.analyst_url),
+        complaints_from_db(dsn),
+        exclude,
+        a.rubric_version,
+        stats,
+    )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with a.out.open("w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     by_dim = {d: sum(r["dimension"] == d for r in rows) for d in DIMENSIONS}
     weak = sum(r["meta"]["weak_evidence"] for r in rows)
-    print(json.dumps({"rows": len(rows), "by_dimension": by_dim, "weak_evidence": weak,
-                      "labelled_set": "not used" if a.no_labelled_set else str(a.labelled_dir),
-                      "labelled_set_titles": len(exclude[1]), **stats}))
+    print(
+        json.dumps(
+            {
+                "rows": len(rows),
+                "by_dimension": by_dim,
+                "weak_evidence": weak,
+                "labelled_set": "not used" if a.no_labelled_set else str(a.labelled_dir),
+                "labelled_set_titles": len(exclude[1]),
+                **stats,
+            }
+        )
+    )
     return 0 if len(rows) >= a.n else 1
 
 

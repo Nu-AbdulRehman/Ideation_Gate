@@ -69,9 +69,11 @@ def worked_examples(rubric: dict[str, Any], levels: tuple[Any, ...] | list[Any])
         if ex["level"] in levels:
             inp, exp = ex["input"], ex["expected"]
             ev = "\n".join(f"[{e['id']}] ({e['source']}) {e['quote']}" for e in inp["evidence"])
-            parts.append(f"Example (level {ex['level']}):\nIDEA: {inp['idea']}\n"
-                         f"FEATURES: {json.dumps(inp.get('features', {}), sort_keys=True)}\n"
-                         f"EVIDENCE:\n{ev or '(none)'}\nANSWER: {json.dumps(exp)}")
+            parts.append(
+                f"Example (level {ex['level']}):\nIDEA: {inp['idea']}\n"
+                f"FEATURES: {json.dumps(inp.get('features', {}), sort_keys=True)}\n"
+                f"EVIDENCE:\n{ev or '(none)'}\nANSWER: {json.dumps(exp)}"
+            )
     return "\n\n".join(parts)
 
 
@@ -81,8 +83,10 @@ def schema(evidence_ids: list[str]) -> dict[str, Any]:
         "properties": {
             "score": {"type": ["number", "null"]},
             "confidence": {"type": "number"},
-            "evidence_ids": {"type": "array",
-                             "items": {"type": "string", "enum": evidence_ids or ["none"]}},
+            "evidence_ids": {
+                "type": "array",
+                "items": {"type": "string", "enum": evidence_ids or ["none"]},
+            },
             "reason": {"type": "string"},
         },
         "required": ["score", "confidence", "evidence_ids", "reason"],
@@ -117,13 +121,18 @@ def check(raw: str, evidence_ids: list[str]) -> tuple[dict[str, Any], list[str]]
     reason = " ".join(str(data.get("reason") or "").split())
     if not reason:
         raise ValueError("empty reason")
-    label = {"score": score, "confidence": round(min(1.0, max(0.0, float(conf))), 2),
-             "evidence_ids": kept, "reason": reason[:300]}
+    label = {
+        "score": score,
+        "confidence": round(min(1.0, max(0.0, float(conf))), 2),
+        "evidence_ids": kept,
+        "reason": reason[:300],
+    }
     return label, fixes
 
 
-def label_row(row: dict[str, Any], rubric: dict[str, Any], chat: Chat,
-              prompt: dict[str, Any]) -> dict[str, Any]:
+def label_row(
+    row: dict[str, Any], rubric: dict[str, Any], chat: Chat, prompt: dict[str, Any]
+) -> dict[str, Any]:
     """Raises ValueError when the answer is unusable twice; ChatError propagates."""
     msgs = build_messages(row, anchors=rubric_text(rubric))
     examples = worked_examples(rubric, prompt["example_levels"])
@@ -138,11 +147,18 @@ def label_row(row: dict[str, Any], rubric: dict[str, Any], chat: Chat,
             last = f"{type(exc).__name__}: {exc}"
             # Retry with the error in the conversation: the same request at temperature 0
             # would give the same answer (review of #26).
-            msgs = [*msgs, {"role": "assistant", "content": raw[:2000]},
-                    {"role": "user", "content": prompt["retry_note"].format(error=last)}]
+            msgs = [
+                *msgs,
+                {"role": "assistant", "content": raw[:2000]},
+                {"role": "user", "content": prompt["retry_note"].format(error=last)},
+            ]
             continue
-        return {**row, "label": label, "label_fixes": fixes,
-                "labeller_prompt_version": prompt["id"]}
+        return {
+            **row,
+            "label": label,
+            "label_fixes": fixes,
+            "labeller_prompt_version": prompt["id"],
+        }
     raise ValueError(last)
 
 
@@ -154,10 +170,17 @@ def ollama_chat(url: str, model: str, timeout: float, transport: Any = None) -> 
 
     def chat(messages: list[dict[str, str]], fmt: dict[str, Any]) -> str:
         try:
-            resp = client.post("/api/chat", json={
-                "model": model, "messages": messages, "format": fmt, "stream": False,
-                "keep_alive": "30m", "options": {"temperature": 0, "seed": 42, "num_ctx": 8192},
-            })
+            resp = client.post(
+                "/api/chat",
+                json={
+                    "model": model,
+                    "messages": messages,
+                    "format": fmt,
+                    "stream": False,
+                    "keep_alive": "30m",
+                    "options": {"temperature": 0, "seed": 42, "num_ctx": 8192},
+                },
+            )
             resp.raise_for_status()
             content = resp.json()["message"]["content"]
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
@@ -180,9 +203,16 @@ def done_keys(path: Path) -> set[tuple[str, str]]:
     return keys
 
 
-def run(rows: list[dict[str, Any]], rubrics: dict[str, dict[str, Any]], chat: Chat,
-        out: Path, errors: Path, source: str, prompt: dict[str, Any],
-        log: Callable[[str], None] = print) -> int:
+def run(
+    rows: list[dict[str, Any]],
+    rubrics: dict[str, dict[str, Any]],
+    chat: Chat,
+    out: Path,
+    errors: Path,
+    source: str,
+    prompt: dict[str, Any],
+    log: Callable[[str], None] = print,
+) -> int:
     """Label every row not yet in `out` or `errors`. Raises ChatError after
     MAX_TRANSPORT_FAILURES transport failures in a row (the model is down: stop, rerun later)."""
     done = done_keys(out) | done_keys(errors)
@@ -209,8 +239,11 @@ def run(rows: list[dict[str, Any]], rubrics: dict[str, dict[str, Any]], chat: Ch
                 down = 0
                 continue
             down = 0
-            res.update(label_source=source, label_ms=round((time.perf_counter() - start) * 1000),
-                       checked_by=None)
+            res.update(
+                label_source=source,
+                label_ms=round((time.perf_counter() - start) * 1000),
+                checked_by=None,
+            )
             fo.write(json.dumps(res, ensure_ascii=False) + "\n")
             fo.flush()
             n += 1
@@ -227,17 +260,31 @@ def main(argv: list[str]) -> int:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--errors", type=Path, help="default: <out>.errors.jsonl")
     p.add_argument("--timeout", type=float, default=180.0)
-    p.add_argument("--prompt", type=Path, default=LABELLER_PROMPT,
-                   help="versioned labeller prompt (prompts/labeller@v<N>.yaml)")
+    p.add_argument(
+        "--prompt",
+        type=Path,
+        default=LABELLER_PROMPT,
+        help="versioned labeller prompt (prompts/labeller@v<N>.yaml)",
+    )
     a = p.parse_args(argv)
     rows = [json.loads(x) for x in a.inp.read_text(encoding="utf-8").splitlines() if x.strip()]
     errors = a.errors or a.out.with_suffix(".errors.jsonl")
     try:
-        n = run(rows, load_rubrics(RUBRICS), ollama_chat(a.ollama_url, a.model, a.timeout),
-                a.out, errors, f"ollama:{a.model}", load_prompt(a.prompt))
+        n = run(
+            rows,
+            load_rubrics(RUBRICS),
+            ollama_chat(a.ollama_url, a.model, a.timeout),
+            a.out,
+            errors,
+            f"ollama:{a.model}",
+            load_prompt(a.prompt),
+        )
     except ChatError as exc:
-        print(f"stopped: {MAX_TRANSPORT_FAILURES} transport failures in a row ({exc}); "
-              "rerun to continue", file=sys.stderr)
+        print(
+            f"stopped: {MAX_TRANSPORT_FAILURES} transport failures in a row ({exc}); "
+            "rerun to continue",
+            file=sys.stderr,
+        )
         return 2
     print(json.dumps({"labelled_now": n, "out": str(a.out), "errors": str(errors)}))
     return 0

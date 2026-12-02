@@ -6,7 +6,7 @@ draft kept under `draft_label`, and `corrected` true when anything changed. Chec
 become the test set, and split.py removes their ideas from training (CLAUDE.md §1.13).
 
 Usage: python review_cli.py --in data/labelled.jsonl --reviewer <github-login> [--limit 35]
-       [--dimension risk] [--out data/checked.jsonl]
+       [--dimension risk] [--out data/checked-<github-login>.jsonl]
 """
 
 from __future__ import annotations
@@ -25,15 +25,20 @@ Ask = Callable[[str], str]
 
 def show(row: dict[str, Any], rubric: dict[str, Any]) -> str:
     lab = row["label"]
-    lines = [f"=== {row['idea_id']} · {row['dimension']} ({row['rubric_version']})",
-             "Anchors:"]
-    lines += [f"  {lvl}: {rubric['anchors'][lvl]}"
-              for lvl in sorted(rubric["anchors"], reverse=True)]
-    lines += [f"IDEA: {row['idea']['title']}: {row['idea']['summary']}",
-              f"FEATURES: {json.dumps(row.get('features', {}), sort_keys=True)}", "EVIDENCE:"]
+    lines = [f"=== {row['idea_id']} · {row['dimension']} ({row['rubric_version']})", "Anchors:"]
+    lines += [
+        f"  {lvl}: {rubric['anchors'][lvl]}" for lvl in sorted(rubric["anchors"], reverse=True)
+    ]
+    lines += [
+        f"IDEA: {row['idea']['title']}: {row['idea']['summary']}",
+        f"FEATURES: {json.dumps(row.get('features', {}), sort_keys=True)}",
+        "EVIDENCE:",
+    ]
     lines += [f"  [{e['id']}] ({e['source']}) {e['quote']}" for e in row["evidence"]]
-    lines.append(f"DRAFT: score={lab['score']} conf={lab['confidence']} "
-                 f"ids={lab['evidence_ids']}\n       reason: {lab['reason']}")
+    lines.append(
+        f"DRAFT: score={lab['score']} conf={lab['confidence']} "
+        f"ids={lab['evidence_ids']}\n       reason: {lab['reason']}"
+    )
     return "\n".join(lines)
 
 
@@ -54,8 +59,9 @@ def edit(row: dict[str, Any], ask: Ask) -> dict[str, Any]:
         try:
             s = ask(f"score [{lab['score']}]: ").strip()
             score = lab["score"] if not s else parse_score(s)
-            i = ask(f"evidence ids, comma-separated, '-' for none "
-                    f"[{','.join(lab['evidence_ids'])}]: ").strip()
+            i = ask(
+                f"evidence ids, comma-separated, '-' for none [{','.join(lab['evidence_ids'])}]: "
+            ).strip()
             ids: list[str]
             if i == "-":
                 ids = []
@@ -75,13 +81,23 @@ def edit(row: dict[str, Any], ask: Ask) -> dict[str, Any]:
         except ValueError as exc:
             print(f"  ! {exc}")
             continue
-        return {"score": score, "confidence": conf, "evidence_ids": ids,
-                "reason": r or lab["reason"]}
+        return {
+            "score": score,
+            "confidence": conf,
+            "evidence_ids": ids,
+            "reason": r or lab["reason"],
+        }
 
 
-def review(rows: list[dict[str, Any]], rubrics: dict[str, dict[str, Any]], reviewer: str,
-           out: Path, ask: Ask = input, say: Callable[[str], None] = print,
-           limit: int | None = None) -> int:
+def review(
+    rows: list[dict[str, Any]],
+    rubrics: dict[str, dict[str, Any]],
+    reviewer: str,
+    out: Path,
+    ask: Ask = input,
+    say: Callable[[str], None] = print,
+    limit: int | None = None,
+) -> int:
     done = done_keys(out)
     todo = [r for r in rows if (r["idea_id"], r["dimension"]) not in done]
     n = 0
@@ -96,8 +112,13 @@ def review(rows: list[dict[str, Any]], rubrics: dict[str, dict[str, Any]], revie
             if choice not in ("a", "e"):
                 continue
             new = row["label"] if choice == "a" else edit(row, ask)
-            rec = {**row, "label": new, "draft_label": row["label"], "checked_by": reviewer,
-                   "corrected": new != row["label"]}
+            rec = {
+                **row,
+                "label": new,
+                "draft_label": row["label"],
+                "checked_by": reviewer,
+                "corrected": new != row["label"],
+            }
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             f.flush()
             n += 1
@@ -108,7 +129,7 @@ def review(rows: list[dict[str, Any]], rubrics: dict[str, dict[str, Any]], revie
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="review_cli")
     p.add_argument("--in", dest="inp", type=Path, required=True)
-    p.add_argument("--out", type=Path, default=Path("data/checked.jsonl"))
+    p.add_argument("--out", type=Path, help="default: data/checked-<reviewer>.jsonl")
     p.add_argument("--reviewer", required=True, help="your GitHub login")
     p.add_argument("--limit", type=int)
     p.add_argument("--dimension")
@@ -116,8 +137,9 @@ def main(argv: list[str]) -> int:
     rows = [json.loads(x) for x in a.inp.read_text(encoding="utf-8").splitlines() if x.strip()]
     if a.dimension:
         rows = [r for r in rows if r["dimension"] == a.dimension]
-    n = review(rows, load_rubrics(RUBRICS), a.reviewer, a.out, limit=a.limit)
-    print(f"{n} rows checked this session -> {a.out}")
+    out = a.out or Path(f"data/checked-{a.reviewer}.jsonl")
+    n = review(rows, load_rubrics(RUBRICS), a.reviewer, out, limit=a.limit)
+    print(f"{n} rows checked this session -> {out}")
     return 0
 
 

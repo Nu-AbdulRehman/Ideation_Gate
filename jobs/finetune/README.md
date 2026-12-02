@@ -73,7 +73,7 @@ python build_dataset.py --kb-url http://localhost:8002 --analyst-url http://loca
   --n 400 --out data/raw.jsonl      # --no-labelled-set only while eval/labelled/ doesn't exist
 python label_with_ollama.py --in data/raw.jsonl --out data/labelled.jsonl   # ≈ 6 s/row
 python review_cli.py --in data/labelled.jsonl --reviewer <github-login> --limit 35
-python split.py --labelled data/labelled.jsonl --checked data/checked.jsonl --out data/
+python split.py --labelled data/labelled.jsonl --checked data/checked-*.jsonl --out data/
 ```
 
 - `build_dataset.py`: ideas from kb cards (product pitches and complaint-derived ideas),
@@ -95,7 +95,7 @@ python split.py --labelled data/labelled.jsonl --checked data/checked.jsonl --ou
   real kb rows: 12/12 labelled, 5.6 s/row mean.
 - `review_cli.py`: shows anchors, idea, features, evidence and the draft; `a` accepts, `e`
   edits (it refuses ids outside the row's evidence and a score without ids). Writes
-  `data/checked.jsonl` with `checked_by`, `draft_label` and `corrected`. Both members check
+  `data/checked-<reviewer>.jsonl` with `checked_by`, `draft_label` and `corrected`. Both members check
   30–35 rows each.
 - `split.py`: the test set is exactly the checked rows (raw, human label) in `data/test.jsonl`;
   every idea in it leaves training, all dimensions, and labelled-set ideas leave both sides.

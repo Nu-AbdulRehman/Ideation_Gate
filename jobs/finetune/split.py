@@ -12,7 +12,8 @@ Outputs: <out>/train.jsonl (chat rows for train.py) and <out>/test.jsonl (raw ro
 human label, for evaluate.py). Prints counts and the (dimension, level) cells that training
 lacks, so gaps are seen before training.
 
-  python split.py --labelled data/labelled.jsonl --checked data/checked.jsonl --out data/
+  python split.py --labelled data/labelled.jsonl \
+      --checked data/checked-MTH99910.jsonl data/checked-Nu-AbdulRehman.jsonl --out data/
 """
 
 from __future__ import annotations
@@ -44,13 +45,18 @@ def level(row: Row) -> str:
 
 def in_labelled_set(row: Row, exclude: tuple[set[str], set[str]]) -> bool:
     ids, titles = exclude
-    card = (row.get("meta") or {}).get("card_id")
-    return (card is not None and card in ids) or norm_title(row["idea"]["title"]) in titles
+    meta = row.get("meta") or {}
+    card, name = meta.get("card_id"), meta.get("card_name")
+    return (
+        (card is not None and card in ids)
+        or norm_title(row["idea"]["title"]) in titles
+        or (bool(name) and norm_title(name) in titles)
+    )
 
 
-def split(labelled: list[Row], checked: list[Row],
-          exclude: tuple[set[str], set[str]] = (set(), set())) -> tuple[list[Row], list[Row],
-                                                                         dict[str, Any]]:
+def split(
+    labelled: list[Row], checked: list[Row], exclude: tuple[set[str], set[str]] = (set(), set())
+) -> tuple[list[Row], list[Row], dict[str, Any]]:
     # review_cli appends; if a row was checked twice, the last decision wins.
     latest = {(r["idea_id"], r["dimension"]): r for r in checked}
     test = [r for r in latest.values() if not in_labelled_set(r, exclude)]
@@ -61,8 +67,10 @@ def split(labelled: list[Row], checked: list[Row],
     train, dropped_test, dropped_set = [], 0, 0
     for r in labelled:
         if r.get("checked_by"):
-            raise ValueError(f"{r['idea_id']}: the labelled file holds a checked row; "
-                             "checked rows belong in the checked file only")
+            raise ValueError(
+                f"{r['idea_id']}: the labelled file holds a checked row; "
+                "checked rows belong in the checked file only"
+            )
         if in_labelled_set(r, exclude):
             dropped_set += 1
         elif r["idea_id"] in test_ideas:
@@ -84,8 +92,9 @@ def split(labelled: list[Row], checked: list[Row],
         "dropped_same_idea_as_test": dropped_test,
         "dropped_labelled_set": dropped_set + len(latest) - len(test),
         "train_levels": {d: {lv: cells[(d, lv)] for lv in LEVELS} for d in DIMENSIONS},
-        "train_missing_cells": [f"{d}:{lv}" for d in DIMENSIONS for lv in LEVELS
-                                if cells[(d, lv)] == 0],
+        "train_missing_cells": [
+            f"{d}:{lv}" for d in DIMENSIONS for lv in LEVELS if cells[(d, lv)] == 0
+        ],
     }
     return train, test, report
 
@@ -93,25 +102,32 @@ def split(labelled: list[Row], checked: list[Row],
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="split")
     p.add_argument("--labelled", type=Path, required=True)
-    p.add_argument("--checked", type=Path, required=True)
+    p.add_argument(
+        "--checked", type=Path, nargs="+", required=True, help="one checked.jsonl per reviewer"
+    )
     p.add_argument("--out", type=Path, required=True, help="folder for train.jsonl, test.jsonl")
     p.add_argument("--labelled-dir", type=Path, default=REPO / "eval" / "labelled")
-    p.add_argument("--no-labelled-set", action="store_true",
-                   help="the verdict labelled set doesn't exist yet")
+    p.add_argument(
+        "--no-labelled-set", action="store_true", help="the verdict labelled set doesn't exist yet"
+    )
     p.add_argument("--min-test", type=int, default=60, help="G§6.1: at least 60 hand-checked")
     a = p.parse_args(argv)
     if a.no_labelled_set:
         exclude: tuple[set[str], set[str]] = (set(), set())
     elif not a.labelled_dir.is_dir():
-        p.error(f"{a.labelled_dir} is missing; pass --no-labelled-set only if it doesn't "
-                "exist yet (CLAUDE.md §1.13)")
+        p.error(
+            f"{a.labelled_dir} is missing; pass --no-labelled-set only if it doesn't "
+            "exist yet (CLAUDE.md §1.13)"
+        )
     else:
         exclude = excluded_ideas(a.labelled_dir)
-    train, test, report = split(read_jsonl(a.labelled), read_jsonl(a.checked), exclude)
+    checked = [r for path in a.checked for r in read_jsonl(path)]
+    train, test, report = split(read_jsonl(a.labelled), checked, exclude)
     print(json.dumps(report, indent=1))
     if len(test) < a.min_test:
-        print(f"only {len(test)} hand-checked test rows; need {a.min_test} (G§6.1)",
-              file=sys.stderr)
+        print(
+            f"only {len(test)} hand-checked test rows; need {a.min_test} (G§6.1)", file=sys.stderr
+        )
         return 1
     a.out.mkdir(parents=True, exist_ok=True)
     with (a.out / "train.jsonl").open("w", encoding="utf-8") as f:
