@@ -8,7 +8,7 @@ scorer: demand_pain   # M9 Demand & Pain scorer
 
 anchors:
   5: "Five or more independent sources on 2+ platforms describe the same recurring problem, the pain is strong (people lose time or money, build workarounds or say they would pay), and mentions grew in the last 6 months."
-  4: "Four or more independent sources on 2+ platforms describe the same recurring, strong problem; growth is flat or unknown."
+  4: "Four or more independent sources on 2+ platforms describe the same recurring, strong problem; growth does not matter for 4 (it is what lifts a 4 to a 5)."
   3: "Strong pain in two or three sources, or in four or more sources all on one platform, or moderate pain (repeated frustration without lost time or money) in two or more sources."
   2: "Two or more sources, but they call the problem a mild annoyance or a nice-to-have."
   1: "Only one source mentions the problem (however strong), or every mention is old (over 2 years)."

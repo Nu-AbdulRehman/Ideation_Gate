@@ -151,9 +151,22 @@ def test_wrong_types_are_reported_not_crashing(
         ("competition", 5, {"max_similarity": 0.7}, "max_similarity < 0.6"),
         ("competition", 4, {"n_competitors": 3}, "1-2 direct ones"),
         ("risk", 5, {"personal_data_kinds": ["name"]}, "no personal data"),
+        ("feasibility", 5, {"hours_margin": 0.4}, "hours_margin >= 0.5"),
+        ("feasibility", 3, {"skills_to_learn": ["a", "b", "c"]}, "at most two skills"),
+        ("learning", 5, {"skills_to_learn": ["a", "b"]}, "3+ skills_to_learn"),
+        ("demand_pain", 4, {"n_sources": 3}, "n_sources >= 4"),
+        (
+            "competition",
+            3,
+            {"n_competitors": 0, "max_similarity": 0.9},
+            "n_competitors > 0 exactly",
+        ),
+        ("feasibility", 5, {"skills_to_learn": ["a"], "skill_overlap": 0.5}, "no skills_to_learn"),
+        ("feasibility", 4, {"hours_margin": 0.2}, "hours_margin >= 0.25"),
         ("feasibility", 4, {"skills_to_learn": ["a", "b"]}, "at most one skill"),
-        # Decision 0008: effort is the M11 gate's job, so it can't creep back into examples.
-        ("feasibility", 3, {"effort_hours": 160, "available_hours": 200}, "decision 0008"),
+        ("feasibility", 3, {"hours_margin": -0.1}, "hours_margin >= 0"),
+        ("feasibility", 2, {"hours_margin": -0.1}, "effort fits"),
+        ("feasibility", 1, {"hours_margin": -0.6}, "hours_margin >= -0.5"),
         ("demand_pain", 5, {"trend_growth": 0.1}, "trend_growth > 0.2"),
         ("learning", 2, {"skill_overlap": 0.5}, "skill_overlap >= 0.9"),
     ],
@@ -205,3 +218,37 @@ def test_bad_example_shapes_are_reported_not_crashing(
     _edit(root / "demand_pain@v1.yaml", change)
     errs = check_dir(root)
     assert any(message in e for e in errs), errs
+
+
+@pytest.mark.parametrize(
+    ("file", "level", "features", "message"),
+    [
+        ("feasibility", 5, {"hours_margin": 0.9}, "hours_margin = 1 - effort_hours"),
+        ("feasibility", 5, {"effort_hours": 100.0}, "sum of component sizes"),
+        ("feasibility", 5, {"components": ["x:XL"]}, "sum of component sizes"),
+        ("feasibility", 4, {"skill_overlap": 0.9}, "skill_overlap = 1 - to_learn"),
+        ("feasibility", 4, {"skills_to_learn": ["not needed"]}, "within skills_needed"),
+        ("learning", 4, {"skill_overlap": 1.0}, "empty exactly when"),
+        ("learning", 2, {"skills_to_learn": ["a"]}, "empty exactly when"),
+    ],
+)
+def test_derived_features_must_be_consistent(
+    tmp_path: Path, file: str, level: int, features: dict[str, Any], message: str
+) -> None:
+    # Re-review of #25 (decision 0008): effort, margin and overlap are computed by code, so an
+    # example's numbers must follow from its components and skills, not be typed by hand.
+    root = _copy(tmp_path)
+    _edit(
+        root / f"{file}@v1.yaml", lambda d: _first(d, level)["input"]["features"].update(features)
+    )
+    errs = check_dir(root)
+    assert any(message in e for e in errs), errs
+
+
+def test_bad_component_strings_are_reported_not_crashing(tmp_path: Path) -> None:
+    root = _copy(tmp_path)
+    _edit(
+        root / "feasibility@v1.yaml",
+        lambda d: _first(d, 4)["input"]["features"].update({"components": ["no size"]}),
+    )
+    assert any("sum of component sizes" in e for e in check_dir(root))

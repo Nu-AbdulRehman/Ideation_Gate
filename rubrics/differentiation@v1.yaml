@@ -29,7 +29,7 @@ examples:
   - level: 5
     input:
       idea: "LabSlot: instrument booking that reads instrument usage logs to show real availability"
-      features: {n_competitors: 0, max_similarity: 0.62, nearest_product: "RoomBook", gap_mentions: 4}
+      features: {n_competitors: 0, max_similarity: 0.62, nearest_product: "RoomBook", gap_mentions: 3}
       evidence:
         - {id: "ex_di5#c0", source: reddit, quote: "Booking tools don't know if the machine is actually free, only if it's booked"}
         - {id: "ex_di5#c1", source: hackernews, quote: "I'd pay for something that reads the instrument's own logs"}
@@ -39,7 +39,7 @@ examples:
   - level: 4
     input:
       idea: "InvoiceChaser Solo: reminders with WhatsApp follow-ups for solo designers in Pakistan"
-      features: {n_competitors: 3, max_similarity: 0.78, nearest_product: "PayNudge", gap_mentions: 3}
+      features: {n_competitors: 3, max_similarity: 0.78, nearest_product: "PayNudge", gap_mentions: 2}
       evidence:
         - {id: "ex_di4#c0", source: reddit, quote: "My clients ignore email, WhatsApp is the only thing that works here"}
         - {id: "ex_di4#c1", source: reddit, quote: "None of the reminder tools support WhatsApp"}
@@ -48,7 +48,7 @@ examples:
   - level: 3
     input:
       idea: "MealPrepPlanner Halal: meal planner limited to halal recipes with local grocery prices"
-      features: {n_competitors: 9, max_similarity: 0.82, nearest_product: "MealMate", gap_mentions: 2}
+      features: {n_competitors: 9, max_similarity: 0.82, nearest_product: "MealMate", gap_mentions: 1}
       evidence:
         - {id: "ex_di3#c0", source: reddit, quote: "None of the meal planners handle halal filtering properly"}
         - {id: "ex_di3#c1", source: producthunt, quote: "MealMate: meal plans and grocery lists, US stores"}
