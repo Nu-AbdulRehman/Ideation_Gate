@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 import yaml
-
 from check_rubrics import check_dir
 
 HERE = Path(__file__).parent
@@ -16,6 +15,14 @@ HERE = Path(__file__).parent
 
 def test_repo_rubrics_pass() -> None:
     assert check_dir(HERE) == []
+
+
+def test_cli_exit_code() -> None:
+    import subprocess
+    import sys
+
+    ok = subprocess.run([sys.executable, str(HERE / "check_rubrics.py")], check=False)
+    assert ok.returncode == 0
 
 
 def _copy(tmp_path: Path) -> Path:
