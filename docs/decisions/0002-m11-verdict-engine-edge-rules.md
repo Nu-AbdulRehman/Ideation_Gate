@@ -1,0 +1,12 @@
+# 0002 — M11 Verdict Engine: edge rules the PDFs leave open
+
+| | |
+|---|---|
+| **Title** | Edge rules for abstentions, rounding, "weakest dimension" and what-if in M11 |
+| **Status** | ASSUMED (Member 2, 2026-12-01). Needs Member 1's confirmation in the PR review. |
+| **Context** | D§5 fixes the gates, formula, thresholds, challenge and sensitivity, but not: what an abstained dimension counts as; whether thresholds compare the rounded or unrounded score; how to pick the "weakest dimension"; what "smallest change" means for what-if; what the card shows when a gate fails. Each changes outputs at the edges, so each must be decided once and tested. |
+| **Options** | **Abstention:** (1) score 0, confidence 0, also a floor breach; (2) leave it out and renormalise the other weights; (3) always INSUFFICIENT_EVIDENCE. **Rounding:** (1) compare unrounded; (2) compare after rounding to 1 dp. **Weakest:** (1) a breached floor dimension, else the floor dimension with the fewest weighted points; (2) the lowest raw score; (3) the most points lost, w·(5−s). **What-if:** (1) single raises in 0.5 steps up to +2, then pairs, keeping only results that are GO *and* stable; (2) any change that gives GO. |
+| **Decision** | Abstention (1); rounding (1); weakest (1); what-if (1). A failed gate means no score is reported (Figure 4: "only an idea that passes every gate is scored"), but all four gate results are still shown. |
+| **Why** | Abstention: (2) would hide missing evidence inside a normal-looking score, which goes against U10 and CLAUDE.md §1.5. (3) is too harsh when only Learning abstains. (1) lowers the confidence, so more than about one abstention ends in INSUFFICIENT_EVIDENCE anyway (tested). Rounding: (1) matches "round at the end only" (design §3) and keeps the engine exact. The cost is that a 69.96 shows as 70.0 PIVOT, which is tested and visible. Weakest: (1) is what the module design states. On the D§5.4 example all three options give Competition. What-if: (2) could suggest a change that is itself BORDERLINE. D§5.4 step 3 asks for a *stable* GO, and (1) reproduces it exactly (Competition 2.0 → 3.0, 73.5). |
+| **Cost** | What-if makes up to about 270 engine evaluations (still under 50 ms). Gate-failed cards have no score to display. |
+| **AI use** | The options and the draft were written with Claude Code. Member 2 checked every rule against D§5 and G§2.3, and the worked example is a test. |

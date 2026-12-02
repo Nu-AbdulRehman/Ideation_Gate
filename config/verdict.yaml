@@ -1,0 +1,48 @@
+# M11 Verdict Engine rules (D§5, G§12). Mounted as the `verdict-config` ConfigMap.
+# Changing a value here changes behaviour without a rebuild; any change after tuning (G§10)
+# needs a decision record and a new weights_version / engine_version.
+engine_version: m11@v1
+weights_version: w1
+
+# Weight order: demand_pain, competition, differentiation, feasibility, risk, learning.
+# Each preset must sum to 100 (D§5.3 starting presets).
+presets:
+  startup:        [25, 20, 20, 15, 15, 5]
+  portfolio:      [15, 15, 15, 25, 10, 20]
+  course_project: [10, 10, 15, 35, 10, 20]
+
+thresholds:
+  T_go: 70
+  T_no: 50
+  floor: 1.5
+  # "no score below the floor on the first five dimensions" (D§5.3)
+  floor_dims: [demand_pain, competition, differentiation, feasibility, risk]
+
+confidence:
+  cutoff: 0.5        # below this -> INSUFFICIENT_EVIDENCE
+  w_mean: 0.7        # weight of the mean dimension confidence
+  w_sources: 0.3     # weight of min(1, sources / sources_full)
+  sources_full: 5
+
+evidence_gate:
+  min_sources: 3
+  min_platforms: 2
+
+duplicate_gate:
+  min_differentiation: 3
+
+blocker_flags: [legal, safety]
+
+challenge:
+  score_penalty: 0.5   # per accepted objection
+  max_penalty: 1.0     # per dimension
+  conf_penalty: 0.1    # per accepted objection
+
+sensitivity:
+  weight_delta: 0.20   # each weight x (1 +/- 0.20), difference shared in proportion
+  score_delta: 1.0     # least confident score +/- 1
+
+whatif:
+  step: 0.5
+  max_raise: 2.0
+  max_results: 3

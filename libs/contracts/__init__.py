@@ -116,7 +116,8 @@ class Verdict(Contract):
     version: int = Field(ge=1)
     run_id: str
     verdict: VerdictLabel
-    stability: Stability
+    # null when a gate or low confidence decided: no sensitivity run, so no stability (M11).
+    stability: Stability | None
     score: float | None
     confidence: float = Field(ge=0, le=1)
     gates: dict[str, GateStatus]
