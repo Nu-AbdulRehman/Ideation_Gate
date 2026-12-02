@@ -22,9 +22,10 @@ published as a GitHub Release asset (G§6.2). The small run record `runs/<name>.
 | `features.py` | Code-computed FEATURES per dimension; the M9 scorers must use the same function |
 | `build_dataset.py` | Unlabelled rows: idea, evidence from M6, dimension, features |
 | `label_with_ollama.py` | Draft labels with Qwen2.5 14B, checked in code, resume-safe |
+| `components.py` | Feasibility component step: model lists parts + sizes, code gives effort_hours and hours_margin (decision 0008) |
 | `review_cli.py` | Hand-check in the terminal; writes `checked_by` |
 | `split.py` | Test set = the checked rows; their ideas and labelled-set ideas leave training |
-| `../../prompts/labeller@v1.yaml` | The versioned labeller prompt (note, example levels, retry note) |
+| `../../prompts/labeller@v1.yaml`, `components@v1.yaml` | The versioned labeller and component-step prompts |
 | `test_labelling.py` | Tests for the five files above: `python -m pytest jobs/finetune` |
 
 ## Setup (Member 2's PC: ROCm, RX 6700 XT)
@@ -81,8 +82,10 @@ python split.py --labelled data/labelled.jsonl --checked data/checked-*.jsonl --
   with evidence retrieved for another idea (to teach low scores and abstention), dimensions
   spread evenly. Ideas in `eval/labelled/` are excluded by card id or normalised title (the
   run stops if the folder is missing, unless `--no-labelled-set`), and cards with the same
-  normalised title become one idea. Features come from `features.py`, which the M9 scorers
-  must use too; keywords match whole words (`go` is not `google`), `*` marks a stem.
+  normalised title become one idea. Feasibility rows first call the component step on the
+  14B (`--ollama-url`, `--components-model`; ≈ 5 s each): a card whose step fails is skipped,
+  and the plan is stored in `meta.components`. Features come from `features.py`, which the M9
+  scorers must use too; keywords match whole words (`go` is not `google`), `*` marks a stem.
 - `label_with_ollama.py`: the student's prompt plus the anchors of the row's own
   `rubric_version` and the versioned labeller prompt (`prompts/labeller@v1.yaml`, stored on
   each row as `labeller_prompt_version`). Ollama's JSON schema limits `evidence_ids` to the

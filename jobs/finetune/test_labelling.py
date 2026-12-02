@@ -42,7 +42,15 @@ def _search(cards: list[dict[str, Any]]) -> bd.Search:
     return search
 
 
+PLAN = [{"name": "api", "size": "M"}, {"name": "ui", "size": "S"}]
+
+
+def _plan(_idea: dict[str, Any], _evidence: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return PLAN
+
+
 def _build(cards: list[dict[str, Any]], n: int, **kw: Any) -> list[dict[str, Any]]:
+    kw.setdefault("components", _plan)
     return bd.build(cards, n, 7, _search(cards), lambda _t, _i: {}, lambda _ids: set(), **kw)
 
 
@@ -92,11 +100,25 @@ def test_features_count_cards_not_chunks() -> None:
 
 def test_feasibility_features_use_the_profile() -> None:
     idea = {"title": "Android app", "summary": "uses machine learning and docker"}
-    prof = {"skills": ["docker"], "hours_per_week": 10, "weeks_available": 8, "compute": "laptop"}
-    f = feats.compute("feasibility", idea, [], {}, prof)
-    assert "available_hours" not in f  # effort vs hours is the M11 gate's (decision 0008)
+    prof = {
+        "skills": ["docker"],
+        "hours_per_week": 10,
+        "weeks_available": 8,
+        "team_size": 2,
+        "compute": "laptop",
+    }
+    f = feats.compute("feasibility", idea, [], {}, prof, PLAN)
+    assert f["available_hours"] == 160  # hours/week x weeks x team size
+    assert f["components"] == ["api:M", "ui:S"]
+    assert f["effort_hours"] == 36.4  # (20 + 8) x 1.3
+    assert f["hours_margin"] == 0.77  # 1 - 36.4 / 160
     assert set(f["skills_to_learn"]) == {"android", "machine learning"}
     assert f["skill_overlap"] == pytest.approx(0.33)
+
+
+def test_feasibility_features_refuse_a_missing_plan() -> None:
+    with pytest.raises(ValueError, match="component list"):
+        feats.compute("feasibility", {"title": "t", "summary": "s"}, [], {}, {})
 
 
 def test_unknown_dimension_rejected() -> None:
@@ -278,7 +300,9 @@ def test_weak_rows_query_another_idea(monkeypatch: pytest.MonkeyPatch) -> None:
             seen.append(q)
             return _search(cards)(q, k)
 
-        rows = bd.build(cards, 5, seed, search, lambda _t, _i: {}, lambda _ids: set())
+        rows = bd.build(
+            cards, 5, seed, search, lambda _t, _i: {}, lambda _ids: set(), components=_plan
+        )
         assert rows and all(r["meta"]["weak_evidence"] for r in rows)
         for r, q in zip(rows, queries, strict=True):
             assert not q.startswith(r["idea"]["title"] + "."), (seed, r["idea"]["title"])
@@ -552,7 +576,8 @@ def test_complaint_idea_template_adds_no_feature_keywords() -> None:
     blank = {"title": "", "summary": ""}
     prof = {"skills": [], "hours_per_week": 1, "weeks_available": 1, "compute": "laptop"}
     for dim in ("risk", "feasibility"):
-        assert feats.compute(dim, idea, [], {}, prof) == feats.compute(dim, blank, [], {}, prof)
+        want = feats.compute(dim, blank, [], {}, prof, PLAN)
+        assert feats.compute(dim, idea, [], {}, prof, PLAN) == want
 
 
 def test_fix_prefix_does_not_hide_a_labelled_set_idea() -> None:
@@ -615,5 +640,119 @@ def test_features_match_the_rubric_features_list(dim: str) -> None:
         "goal": "portfolio",
         "interests": [],
     }
-    got = set(feats.compute(dim, {"title": "t", "summary": "s"}, [], analyst, prof))
+    got = set(feats.compute(dim, {"title": "t", "summary": "s"}, [], analyst, prof, PLAN))
     assert got == set(RUBRICS[f"{dim}@v1"]["features"])
+
+
+# ---------- decision 0008: the component step and the margin ----------
+
+
+def test_effort_margin_and_available_hours() -> None:
+    import components as comp
+
+    cfg = comp.load_effort()
+    big = [{"name": "x", "size": "XL"}, {"name": "y", "size": "L"}]
+    assert comp.effort_hours(big, cfg) == 175.5  # (90 + 45) x 1.3
+    assert (
+        comp.available_hours({"hours_per_week": 10, "weeks_available": 12, "team_size": 2}) == 240
+    )
+    assert comp.available_hours({"hours_per_week": 10, "weeks_available": 12}) == 120
+    assert comp.hours_margin(72.8, 240) == 0.7
+    assert comp.hours_margin(494.0, 120) == -3.12  # over the hours: the gate's NO-GO
+    assert comp.hours_margin(10.0, 0) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "ok"),
+    [
+        ('{"components": [{"name": "Auth: login", "size": "m"}]}', True),
+        ('{"components": []}', False),
+        ('{"components": [{"name": "x", "size": "HUGE"}]}', False),
+        ('{"components": [{"name": "", "size": "S"}]}', False),
+        ('{"components": "none"}', False),
+        ("[1, 2]", False),
+        ('{"components": [{"name": "x", "size": "S"}] }', True),
+    ],
+)
+def test_component_check(raw: str, ok: bool) -> None:
+    import components as comp
+
+    cfg = comp.load_effort()
+    if ok:
+        got = comp.check(raw, cfg)
+        assert all(":" not in c["name"] and c["size"] in cfg["sizes"] for c in got)
+    else:
+        with pytest.raises((ValueError, TypeError)):
+            comp.check(raw, cfg)
+
+
+def test_component_check_caps_the_list() -> None:
+    import components as comp
+
+    cfg = comp.load_effort()
+    many = json.dumps({"components": [{"name": f"c{i}", "size": "S"} for i in range(13)]})
+    with pytest.raises(ValueError, match="more than 12"):
+        comp.check(many, cfg)
+
+
+def test_component_step_retries_once_with_the_error() -> None:
+    import components as comp
+
+    cfg, prompt_doc = comp.load_effort(), comp.load_prompt()
+    seen: list[list[dict[str, str]]] = []
+
+    def chat(msgs: list[dict[str, str]], fmt: dict[str, Any]) -> str:
+        seen.append(msgs)
+        assert fmt["properties"]["components"]["items"]["properties"]["size"]["enum"]
+        return "nope" if len(seen) == 1 else '{"components": [{"name": "api", "size": "M"}]}'
+
+    idea = {"title": "T", "summary": "S"}
+    ev = [{"id": "card_a#c0", "source": "github", "quote": "q\nline two"}]
+    assert comp.list_components(idea, ev, chat, prompt_doc, cfg) == [{"name": "api", "size": "M"}]
+    assert len(seen) == 2 and "rejected by the validator" in seen[1][-1]["content"]
+    assert "(github) q line two" in seen[0][1]["content"]  # the quote is collapsed to one line
+
+    def bad(_m: list[dict[str, str]], _f: dict[str, Any]) -> str:
+        return "still nope"
+
+    with pytest.raises(ValueError):
+        comp.list_components(idea, ev, bad, prompt_doc, cfg)
+
+
+def test_feasibility_rows_carry_the_plan_and_skip_cards_whose_step_fails() -> None:
+    cards = [_card(i) for i in range(40)]
+    calls: list[int] = []
+
+    def flaky(idea: dict[str, Any], ev: list[dict[str, Any]]) -> list[dict[str, str]]:
+        calls.append(1)
+        if len(calls) == 1:
+            raise ValueError("unusable")
+        return _plan(idea, ev)
+
+    stats: dict[str, int] = {}
+    rows = _build(cards, 12, components=flaky, stats=stats)
+    assert len(rows) == 12 and stats["component_failures"] == 1
+    feas = [r for r in rows if r["dimension"] == "feasibility"]
+    assert feas and all(r["meta"]["components"] == PLAN for r in feas)
+    assert all(r["features"]["effort_hours"] == 36.4 for r in feas)
+    assert all(r["meta"]["components"] is None for r in rows if r["dimension"] != "feasibility")
+    with pytest.raises(ValueError, match="component step"):
+        bd.build(cards, 12, 7, _search(cards), lambda _t, _i: {}, lambda _ids: set())
+
+
+def test_rubric_examples_agree_with_the_code_that_computes_features() -> None:
+    # The feasibility examples teach the labeller numbers; recompute them with the real
+    # functions so the rubric, the checker and features.py can't drift apart.
+    import components as comp
+
+    cfg = comp.load_effort()
+    for ex in RUBRICS["feasibility@v1"]["examples"]:
+        f, prof = ex["input"]["features"], ex["input"]["profile"]
+        plan = [{"name": c.rsplit(":", 1)[0], "size": c.rsplit(":", 1)[1]} for c in f["components"]]
+        assert f["effort_hours"] == comp.effort_hours(plan, cfg), ex["level"]
+        assert f["available_hours"] == comp.available_hours(prof), ex["level"]
+        assert f["hours_margin"] == comp.hours_margin(f["effort_hours"], f["available_hours"])
+        assert f["profile_compute"] == prof["compute"]
+        if f["skills_needed"] is not None:
+            known = {x.lower() for x in prof["skills"]}
+            assert set(f["skills_needed"]) - set(f["skills_to_learn"]) <= known, ex["level"]

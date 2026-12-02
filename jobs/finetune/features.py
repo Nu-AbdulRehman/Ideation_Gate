@@ -8,13 +8,17 @@ Inputs are plain dicts so this has no dependency on the kb or the analyst servic
 - idea: {"title", "summary"}
 - evidence: [{"id", "source", "quote", "is_complaint"}]
 - analyst: the M7 POST /features response, or {} when M7 is unavailable
-- profile: {"skills", "hours_per_week", "weeks_available", "compute", "goal", "interests"}
+- profile: {"skills", "hours_per_week", "weeks_available", "team_size", "compute", "goal",
+  "interests"}
+- components: the plan's [{"name", "size"}] for feasibility (components.py)
 """
 
 from __future__ import annotations
 
 import re
 from typing import Any
+
+import components as comp
 
 # Small, explicit vocabularies: a keyword hit is a signal for the model, never a verdict.
 # A word matches whole (plus a plural s/es): "go" never matches "google", "tax" never
@@ -195,8 +199,11 @@ def compute(
     evidence: list[dict[str, Any]],
     analyst: dict[str, Any],
     profile: dict[str, Any],
+    components: list[dict[str, str]] | None = None,
+    effort_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The FEATURES dict for one (idea, dimension). Missing analyst values stay None."""
+    """The FEATURES dict for one (idea, dimension). Missing analyst values stay None.
+    Feasibility also needs the plan's `components` (the component step, decision 0008)."""
     counts = evidence_counts(evidence)
     nearest = (analyst.get("nearest_product") or {}).get("name")
     competition = {
@@ -212,10 +219,18 @@ def compute(
         return {**competition, "gap_mentions": counts["complaint_count"]}
     sk = skills(idea, profile)
     if dimension == "feasibility":
-        # No hours: effort against hours is the M11 gate's job (decision 0008).
+        if components is None:
+            raise ValueError("feasibility features need the component list (decision 0008)")
+        effort = comp.effort_hours(components, effort_cfg or comp.load_effort())
+        avail = comp.available_hours(profile)
         return {
-            "skill_overlap": sk["skill_overlap"],
+            "components": comp.as_strings(components),
+            "effort_hours": effort,
+            "available_hours": avail,
+            "hours_margin": comp.hours_margin(effort, avail),
+            "skills_needed": sk["skills_needed"],
             "skills_to_learn": sk["skills_to_learn"],
+            "skill_overlap": sk["skill_overlap"],
             "profile_compute": profile.get("compute"),
         }
     if dimension == "risk":

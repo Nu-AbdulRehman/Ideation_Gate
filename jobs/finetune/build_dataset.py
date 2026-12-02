@@ -33,7 +33,9 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+import components as comp
 import features as feats
+from label_with_ollama import ChatError, ollama_chat
 from prompt import DIMENSIONS
 
 WEAK_SHARE = 0.15
@@ -49,6 +51,7 @@ PROFILES: tuple[dict[str, Any], ...] = (
         "skills": ["python", "sql", "fastapi"],
         "hours_per_week": 10,
         "weeks_available": 8,
+        "team_size": 1,
         "compute": "laptop",
         "goal": "course_project",
         "interests": ["education", "productivity"],
@@ -57,6 +60,7 @@ PROFILES: tuple[dict[str, Any], ...] = (
         "skills": ["javascript", "react", "node"],
         "hours_per_week": 15,
         "weeks_available": 12,
+        "team_size": 2,
         "compute": "laptop",
         "goal": "portfolio",
         "interests": ["devtools", "saas"],
@@ -65,6 +69,7 @@ PROFILES: tuple[dict[str, Any], ...] = (
         "skills": ["python", "machine learning", "nlp", "docker"],
         "hours_per_week": 20,
         "weeks_available": 16,
+        "team_size": 2,
         "compute": "free_gpu",
         "goal": "startup",
         "interests": ["ai", "analytics"],
@@ -73,6 +78,7 @@ PROFILES: tuple[dict[str, Any], ...] = (
         "skills": ["java", "android"],
         "hours_per_week": 6,
         "weeks_available": 6,
+        "team_size": 1,
         "compute": "laptop",
         "goal": "course_project",
         "interests": ["health", "fitness"],
@@ -81,6 +87,7 @@ PROFILES: tuple[dict[str, Any], ...] = (
         "skills": ["python", "data analysis"],
         "hours_per_week": 8,
         "weeks_available": 10,
+        "team_size": 1,
         "compute": "laptop",
         "goal": "portfolio",
         "interests": ["fintech", "automation"],
@@ -89,6 +96,7 @@ PROFILES: tuple[dict[str, Any], ...] = (
         "skills": ["typescript", "react", "postgres", "docker", "kubernetes"],
         "hours_per_week": 25,
         "weeks_available": 20,
+        "team_size": 3,
         "compute": "paid",
         "goal": "startup",
         "interests": ["open-source", "self-hosted"],
@@ -98,6 +106,8 @@ PROFILES: tuple[dict[str, Any], ...] = (
 Search = Callable[[str, int], list[dict[str, Any]]]
 Analyst = Callable[[str, list[str]], dict[str, Any]]
 Complaints = Callable[[list[str]], set[str]]
+# The component step for feasibility rows: (idea, evidence) -> [{"name", "size"}] (decision 0008)
+ComponentLister = Callable[[dict[str, Any], list[dict[str, Any]]], list[dict[str, str]]]
 
 
 def stable_id(*parts: str) -> str:
@@ -180,14 +190,19 @@ def build(
     exclude: tuple[set[str], set[str]] = (set(), set()),
     rubric_version: int = 1,
     stats: dict[str, int] | None = None,
+    components: ComponentLister | None = None,
 ) -> list[dict[str, Any]]:
-    """Rows in the prompt.py raw format, without labels. Deterministic for a given seed.
-    `stats`, if given, gets the excluded and duplicate-title counts."""
+    """Rows in the prompt.py raw format, without labels. Deterministic for a given seed
+    (given a deterministic `components`). `stats`, if given, gets the excluded, duplicate-title
+    and component-failure counts. Feasibility rows need `components`: a card whose component
+    step fails is skipped, not built without an effort figure."""
+
     rng = random.Random(seed)
     ex_ids, ex_titles = exclude
     ideas: list[tuple[dict[str, Any], dict[str, Any]]] = []
     seen_titles: set[str] = set()
     excluded = dupes = 0
+    comp_failed = 0
     for card in cards:
         idea = idea_from_card(card)
         if not idea:
@@ -225,13 +240,26 @@ def build(
         an = analyst(text, [e["id"] for e in evidence])
         profile = PROFILES[int(stable_id(card["id"]), 16) % len(PROFILES)]
         idea_out = {"title": idea["title"], "summary": idea["summary"]}
+        plan: list[dict[str, str]] | None = None
+        if dim == "feasibility":
+            if components is None:
+                raise ValueError("feasibility rows need the component step (decision 0008)")
+            try:
+                plan = components(
+                    idea_out, [{k: e[k] for k in ("id", "source", "quote")} for e in evidence]
+                )
+            except (ValueError, TypeError, RuntimeError):  # unusable answer or model down
+                comp_failed += 1
+                if stats is not None:
+                    stats["component_failures"] = comp_failed
+                continue
         rows.append(
             {
                 "idea_id": "idea_" + stable_id(card["id"]),
                 "dimension": dim,
                 "rubric_version": f"{dim}@v{rubric_version}",
                 "idea": idea_out,
-                "features": feats.compute(dim, idea_out, evidence, an, profile),
+                "features": feats.compute(dim, idea_out, evidence, an, profile, plan),
                 "evidence": [{k: e[k] for k in ("id", "source", "quote")} for e in evidence],
                 "meta": {
                     "card_id": card["id"],
@@ -239,6 +267,7 @@ def build(
                     "idea_kind": idea["kind"],
                     "weak_evidence": weak,
                     "profile": profile if dim in ("feasibility", "learning") else None,
+                    "components": plan,
                 },
             }
         )
@@ -322,6 +351,8 @@ def main(argv: list[str]) -> int:
         help="the verdict labelled set doesn't exist yet: build without excluding",
     )
     p.add_argument("--rubric-version", type=int, default=1)
+    p.add_argument("--ollama-url", default="http://localhost:11434", help="for the component step")
+    p.add_argument("--components-model", default="qwen2.5:14b-instruct-q4_K_M")
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
     dsn = os.environ.get(a.dsn_env)
@@ -342,6 +373,16 @@ def main(argv: list[str]) -> int:
     else:
         exclude = excluded_ideas(a.labelled_dir)
     stats: dict[str, int] = {}
+    cfg = comp.load_effort()
+    cprompt = comp.load_prompt()
+    chat = ollama_chat(a.ollama_url, a.components_model, 180.0)
+
+    def lister(idea: dict[str, Any], evidence: list[dict[str, Any]]) -> list[dict[str, str]]:
+        try:
+            return comp.list_components(idea, evidence, chat, cprompt, cfg)
+        except ChatError as exc:  # the model is down: not the card's fault, but skip it
+            raise RuntimeError(str(exc)) from exc
+
     rows = build(
         load_cards(dsn),
         a.n,
@@ -352,6 +393,7 @@ def main(argv: list[str]) -> int:
         exclude,
         a.rubric_version,
         stats,
+        lister,
     )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with a.out.open("w", encoding="utf-8") as f:
@@ -367,6 +409,7 @@ def main(argv: list[str]) -> int:
                 "weak_evidence": weak,
                 "labelled_set": "not used" if a.no_labelled_set else str(a.labelled_dir),
                 "labelled_set_titles": len(exclude[1]),
+                "components_prompt": cprompt["id"],
                 **stats,
             }
         )
