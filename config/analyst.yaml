@@ -1,0 +1,25 @@
+# M7 Niche and Trend Analyst (D§4 M7, M7 design §2). Mounted as the `analyst-config` ConfigMap.
+# All values are STARTING VALUES from the plan, not tuned; changing one after measurement
+# needs a note in docs/decisions/.
+version: a1
+
+seed: 4032                      # KMeans / sampling seed: same data -> same niches
+k_values: [20, 30, 40, 50, 60]  # candidates; k is capped at n_cards / 10
+silhouette_sample: 2000         # cards sampled for the silhouette score
+top_terms: 10                   # c-TF-IDF terms kept per niche (name = first 3)
+
+series_months: 18
+trend_months: 12
+rising_slope: 0.05              # normalised slope per month at or above this -> rising
+saturated_quantile: 0.75        # size at or above this quantile and slope <= 0 -> saturated
+
+# Measured 2026-12-02 on 10,487 cards (400 complaint cards, nearest product card cosine):
+# p5 0.666, p10 0.684, p25 0.707, p50 0.740. 0.6 left 1 gap; 0.70 keeps ~ the farthest 20 %.
+gap_far_cosine: 0.70            # complaint chunk counts as unserved below this to any product
+gap_distance: 0.35              # agglomerative (cosine, average linkage) merge distance
+gap_max_input: 2000             # cap on complaint chunks clustered (O(n^2) memory)
+gap_min_size: 2                 # a gap needs at least this many complaints
+gap_max_evidence: 20
+
+competitor_cosine: 0.75         # a product card this similar to an idea counts as a competitor
+competitor_scan: 50             # nearest products examined for the count
