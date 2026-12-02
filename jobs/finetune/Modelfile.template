@@ -1,0 +1,14 @@
+# Ollama Modelfile for the fine-tuned scorer (M10 design §3). Copy, set FROM to the GGUF path,
+# then: ollama create scorer-lora -f Modelfile
+# The scorer service sends the system and user turns built by prompt.py (G§6.1).
+FROM ./scorer-NAME-Q8_0.gguf
+
+TEMPLATE """{{- range .Messages }}<|im_start|>{{ .Role }}
+{{ .Content }}<|im_end|>
+{{ end }}<|im_start|>assistant
+"""
+
+PARAMETER stop "<|im_end|>"
+PARAMETER stop "<|endoftext|>"
+PARAMETER temperature 0
+PARAMETER num_ctx 4096

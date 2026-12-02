@@ -20,7 +20,7 @@ kubeconfig*
 *.gguf
 *.safetensors
 *.bin
-jobs/finetune/runs/
+jobs/finetune/runs/*/
 
 # Editors / OS
 .idea/
