@@ -1,5 +1,8 @@
 {
-  "base": "/home/mth/Projects/SCD_Proj/tools/models/Qwen2.5-1.5B-Instruct",
+  "base": "Qwen/Qwen2.5-1.5B-Instruct",
+  "base_revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+  "base_note": "trained from a local `hf download --local-dir` copy; id and revision recorded afterwards from its download metadata (review of #24)",
+  "allow_checked": true,
   "data": "data/smoke.jsonl",
   "n_train_rows": 20,
   "n_val_rows": 0,

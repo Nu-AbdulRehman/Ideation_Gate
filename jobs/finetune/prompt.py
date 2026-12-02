@@ -113,9 +113,15 @@ def anchors_for(rubric_version: str, folder: Path = RUBRICS) -> str:
 
 
 def to_chat_row(ex: dict[str, Any]) -> dict[str, Any]:
-    """One raw labelled example -> one training row, with its rubric's anchors."""
-    return {"idea_id": ex["idea_id"],
-            "messages": build_messages(ex, anchors=anchors_for(ex["rubric_version"]))}
+    """One raw labelled example -> one training row, with its rubric's anchors. `label_source`
+    and `checked_by` ride along so train.py can refuse hand-checked (test-set) rows
+    (CLAUDE.md §1.13)."""
+    return {
+        "idea_id": ex["idea_id"],
+        "label_source": ex.get("label_source"),
+        "checked_by": ex.get("checked_by"),
+        "messages": build_messages(ex, anchors=anchors_for(ex["rubric_version"])),
+    }
 
 
 def main(path: str) -> None:

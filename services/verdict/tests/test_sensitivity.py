@@ -33,9 +33,7 @@ def test_single_weight_of_100_is_left_alone() -> None:
 
 def test_always_14_runs(cfg: VerdictConfig) -> None:
     inp = worked_input()
-    runs = sensitivity_runs(
-        inp.score_map(), score_values(inp.score_map()), cfg.weights_for("portfolio"), cfg
-    )
+    runs = sensitivity_runs(inp, score_values(inp.score_map()), cfg.weights_for("portfolio"), cfg)
     assert len(runs) == 14
     assert sum("weight" in r.change for r in runs) == 12
     assert sum("least confident" in r.change for r in runs) == 2
@@ -63,12 +61,45 @@ def test_least_confident_score_move_can_flip(cfg: VerdictConfig) -> None:
 
 def test_score_move_is_clamped_to_0_5(cfg: VerdictConfig) -> None:
     inp = make_input({"learning": 4.5}, conf={**dict.fromkeys(DIMENSIONS, 0.9), "learning": 0.2})
-    runs = sensitivity_runs(
-        inp.score_map(), score_values(inp.score_map()), cfg.weights_for("portfolio"), cfg
-    )
+    runs = sensitivity_runs(inp, score_values(inp.score_map()), cfg.weights_for("portfolio"), cfg)
     assert "learning score 4.5 -> 5.0 (least confident)" in [r.change for r in runs]
 
 
 def test_least_confident_skips_abstained_and_breaks_ties_by_order() -> None:
     inp = make_input({"demand_pain": None}, conf=0.5)
     assert least_confident(inp.score_map()) == "competition"
+
+
+DUP = {
+    "product_name": "Rival",
+    "card_id": "card_00000000aa",
+    "similarity": 0.9,
+    "same_customer": True,
+}
+
+
+def test_score_run_that_fails_the_duplicate_gate_counts_as_a_flip(cfg: VerdictConfig) -> None:
+    # Review of #2: differentiation 3.0 passes the duplicate gate, 2.0 fails it. When it is the
+    # least confident score, the -1 run must report NO-GO, so the card can't say GO STABLE.
+    conf = {**dict.fromkeys(DIMENSIONS, 0.9), "differentiation": 0.6}
+    high = {
+        "demand_pain": 5.0,
+        "competition": 5.0,
+        "feasibility": 5.0,
+        "risk": 5.0,
+        "learning": 5.0,
+        "differentiation": 3.0,
+    }
+    v = evaluate(make_input(high, conf=conf, duplicate_candidate=DUP), cfg)
+    assert v.gates.duplicate == "pass" and v.verdict == "GO"
+    down = [f for f in v.sensitivity.flips if "differentiation score 3.0 -> 2.0" in f.change]
+    assert down and down[0].verdict == "NO-GO" and "duplicate gate fails" in down[0].change
+    assert v.stability == "BORDERLINE"
+
+
+def test_score_run_that_keeps_the_gate_has_no_gate_note(cfg: VerdictConfig) -> None:
+    conf = {**dict.fromkeys(DIMENSIONS, 0.9), "differentiation": 0.6}
+    inp = make_input({"differentiation": 4.0}, conf=conf, duplicate_candidate=DUP)
+    runs = sensitivity_runs(inp, score_values(inp.score_map()), cfg.weights_for("portfolio"), cfg)
+    moved = [r for r in runs if "least confident" in r.change]
+    assert len(moved) == 2 and all("gate fails" not in r.change for r in moved)

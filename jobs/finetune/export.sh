@@ -3,12 +3,17 @@
 #   merge adapter -> fp16 HF model -> GGUF f16 -> Q8_0 (GPU) and Q4_K_M (CPU) -> SHA256SUMS.
 # Weights stay in runs/<name>/ (git-ignored) and go to a GitHub Release, never into git.
 #
-#   LLAMA_CPP=/path/to/llama.cpp ./export.sh runs/<name> [base-model]
+#   LLAMA_CPP=/path/to/llama.cpp ./export.sh runs/<name> [base-model-path]
+# The base model is read from the run record runs/<name>.json, so the merge uses the model the
+# adapter was trained on; pass a local copy of that model as the second argument to skip the
+# download.
 # LLAMA_CPP must hold convert_hf_to_gguf.py and build/bin/llama-quantize.
 set -euo pipefail
 
-RUN=${1:?usage: export.sh runs/<name> [base-model]}
-BASE=${2:-Qwen/Qwen2.5-1.5B-Instruct}
+RUN=${1:?usage: export.sh runs/<name> [base-model-path]}
+RUN=${RUN%/}
+[[ -f "$RUN.json" ]] || { echo "no run record $RUN.json" >&2; exit 1; }
+BASE=${2:-$("${PYTHON:-python}" -c 'import json,sys; print(json.load(open(sys.argv[1]))["base"])' "$RUN.json")}
 LLAMA_CPP=${LLAMA_CPP:?set LLAMA_CPP to a llama.cpp checkout with build/bin/llama-quantize}
 PY=${PYTHON:-python}
 NAME=$(basename "$RUN")
@@ -24,3 +29,4 @@ for q in Q8_0 Q4_K_M; do
   "$QUANT" "$RUN/scorer-$NAME-f16.gguf" "$RUN/scorer-$NAME-$q.gguf" "$q"
 done
 (cd "$RUN" && sha256sum scorer-"$NAME"-*.gguf > SHA256SUMS && cat SHA256SUMS)
+cp "$RUN/SHA256SUMS" "$RUN.SHA256SUMS"  # committed next to the run record; the GGUFs are not

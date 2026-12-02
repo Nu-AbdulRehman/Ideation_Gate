@@ -31,6 +31,12 @@ def test_presets_match_description(cfg: VerdictConfig) -> None:
         ({"thresholds": {"T_no": 80}}, "T_no <= T_go"),
         ({"confidence": {"w_mean": 0.8}}, "must equal 1"),
         ({"thresholds": {"floor_dims": ["demand_pain", "nonsense"]}}, "floor_dims"),
+        # 85 x 1.2 = 102: the sensitivity run would push the other weights negative.
+        ({"presets": {"portfolio": [85, 3, 3, 3, 3, 3]}}, "over 100"),
+        (
+            {"sensitivity": {"weight_delta": 0.5}, "presets": {"portfolio": [70, 6, 6, 6, 6, 6]}},
+            "over 100",
+        ),
     ],
 )
 def test_invalid_config_rejected(override: dict, message: str) -> None:

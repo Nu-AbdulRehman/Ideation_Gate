@@ -8,8 +8,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from prompt import build_messages
-from train import check_lengths, split_by_idea
+from prompt import build_messages, main, to_chat_row
+
+from data import check_lengths, idea_ids, split_by_idea
 
 HERE = Path(__file__).parent
 
@@ -102,3 +103,37 @@ def test_smoke_data_renders() -> None:
     raw = (HERE / "data" / "smoke_raw.jsonl").read_text(encoding="utf-8").splitlines()
     for line in raw:
         assert len(build_messages(json.loads(line))) == 3
+
+
+def test_split_refuses_hand_checked_rows() -> None:
+    # Review of #24: hand-checked rows are the test set (G§6.1), never training data.
+    rows = _rows(["a", "b", "c"])
+    rows[1]["checked_by"] = "MTH99910"
+    with pytest.raises(ValueError, match="hand-checked"):
+        split_by_idea(rows, 0.0, seed=1)
+    train, _ = split_by_idea(rows, 0.0, seed=1, allow_checked=True)  # smoke run only
+    assert len(train) == 3
+
+
+def test_split_refuses_excluded_ideas(tmp_path: Path) -> None:
+    test_set = tmp_path / "test.jsonl"
+    test_set.write_text(json.dumps({"idea_id": "c", "x": 1}) + "\n\n", encoding="utf-8")
+    exclude = idea_ids([test_set])
+    assert exclude == {"c"}
+    with pytest.raises(ValueError, match="excluded idea"):
+        split_by_idea(_rows(["a", "b", "c"]), 0.0, seed=1, exclude=exclude)
+    train, _ = split_by_idea(_rows(["a", "b"]), 0.0, seed=1, exclude=exclude)
+    assert len(train) == 2
+
+
+def test_chat_rows_carry_label_source_and_checked_by() -> None:
+    row = to_chat_row(_example(label_source="ollama:qwen", checked_by="Nu-AbdulRehman"))
+    assert (row["label_source"], row["checked_by"]) == ("ollama:qwen", "Nu-AbdulRehman")
+    assert to_chat_row(_example())["checked_by"] is None
+
+
+def test_committed_smoke_jsonl_matches_its_source(capsys: pytest.CaptureFixture[str]) -> None:
+    # smoke.jsonl is generated from smoke_raw.jsonl; both are committed, so they must agree.
+    main(str(HERE / "data" / "smoke_raw.jsonl"))
+    rebuilt = capsys.readouterr().out
+    assert rebuilt == (HERE / "data" / "smoke.jsonl").read_text(encoding="utf-8")

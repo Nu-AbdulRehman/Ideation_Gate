@@ -10,14 +10,15 @@ scorer: feasibility_learning   # M9 Feasibility-for-this-student scorer
 
 anchors:
   5: "Effort is at most 50% of available hours, the student already has 80%+ of the needed skills, the compute fits the profile, and the evidence shows the parts are standard (libraries, examples)."
-  4: "Effort is at most 75% of available hours, most skills are known, and one new skill is needed that the evidence shows is learnable."
-  3: "Effort fits with little margin (75-100% of hours), or two new skills or one moderately hard component are needed."
+  4: "Effort is over 50% and at most 75% of available hours, most skills are known, and one new skill is needed that the evidence shows is learnable."
+  3: "Effort fits with little margin (over 75% and at most 100% of hours), or two new skills or one moderately hard component are needed."
   2: "Effort fits on paper, but a critical component is unproven for this student or depends on access they may not get (an API, a dataset, hardware), or the compute is marginal."
   1: "Effort exceeds the hours by up to 50%, or it needs compute or hardware the profile does not have."
   0: "Effort is far beyond the hours (more than 1.5x) or it needs resources no student team has (regulated licences, fleets of hardware, years of data)."
 
 guidance:
   - "Use the computed effort_hours and available_hours; do not re-estimate them. The score adds skills, compute and component risk."
+  - "Each anchor names several criteria (hours, skills, compute, component access). Take the lowest level any criterion hits: 40% of the hours but two new skills is a 3."
   - "Evidence should show how hard the components are (example repos, other builders' reports), not just that the idea exists."
   - "skill_overlap is the share of needed skills already in profile.skills."
   - "No evidence about the components or build difficulty: abstain."

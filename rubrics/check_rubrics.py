@@ -7,7 +7,9 @@ Checks every `rubrics/<dimension>@v<N>.yaml`:
 - each example's expected score equals its level (null for abstain), confidence is in 0-1;
 - evidence rule: cited ids exist in that example's evidence, a score cites at least one id,
   an abstention cites none; risk flags use the taxonomy and cite real ids;
-- example evidence ids are unique within the file.
+- example evidence ids are unique within the file;
+- examples at a level with numeric anchor bounds (FEATURE_RULES) have features inside them,
+  so a worked example can't contradict its own anchor.
 
   python rubrics/check_rubrics.py [rubrics_dir]      exit 1 on any problem
 """
@@ -38,6 +40,90 @@ REQUIRED = (
 )
 
 
+Feats = dict[str, Any]
+
+
+def _ratio(f: Feats) -> float:
+    return float(f["effort_hours"]) / float(f["available_hours"])
+
+
+# (dimension, level) -> [(rule text, feature keys it reads, predicate)]. Mirrors the numbers in
+# the anchors; an example with any of the keys null is skipped (that is what abstain is for).
+FEATURE_RULES: dict[tuple[str, int], list[tuple[str, tuple[str, ...], Any]]] = {
+    ("competition", 5): [
+        (
+            "n_competitors 0 and max_similarity < 0.6",
+            ("n_competitors", "max_similarity"),
+            lambda f: f["n_competitors"] == 0 and f["max_similarity"] < 0.6,
+        )
+    ],
+    ("competition", 4): [
+        (
+            "n_competitors <= 2 and max_similarity >= 0.6",
+            ("n_competitors", "max_similarity"),
+            lambda f: f["n_competitors"] <= 2 and f["max_similarity"] >= 0.6,
+        )
+    ],
+    ("risk", 5): [
+        (
+            "no personal data, regulated keywords or platform dependency",
+            ("personal_data_kinds", "regulated_keyword_hits", "platform_dependency_count"),
+            lambda f: (
+                not f["personal_data_kinds"]
+                and f["regulated_keyword_hits"] == 0
+                and f["platform_dependency_count"] == 0
+            ),
+        )
+    ],
+    ("feasibility", 5): [
+        ("effort <= 50% of hours", ("effort_hours", "available_hours"), lambda f: _ratio(f) <= 0.5)
+    ],
+    ("feasibility", 4): [
+        ("effort <= 75% of hours", ("effort_hours", "available_hours"), lambda f: _ratio(f) <= 0.75)
+    ],
+    ("feasibility", 3): [
+        ("effort <= 100% of hours", ("effort_hours", "available_hours"), lambda f: _ratio(f) <= 1.0)
+    ],
+    ("demand_pain", 5): [
+        (
+            "n_sources >= 5, n_platforms >= 2, trend_growth > 0.2",
+            ("n_sources", "n_platforms", "trend_growth"),
+            lambda f: f["n_sources"] >= 5 and f["n_platforms"] >= 2 and f["trend_growth"] > 0.2,
+        )
+    ],
+    ("demand_pain", 4): [
+        (
+            "n_sources >= 4 and n_platforms >= 2",
+            ("n_sources", "n_platforms"),
+            lambda f: f["n_sources"] >= 4 and f["n_platforms"] >= 2,
+        )
+    ],
+    ("learning", 5): [
+        ("3+ skills_to_learn", ("skills_to_learn",), lambda f: len(f["skills_to_learn"]) >= 3)
+    ],
+    ("learning", 2): [
+        ("skill_overlap >= 0.9", ("skill_overlap",), lambda f: f["skill_overlap"] >= 0.9)
+    ],
+}
+
+
+def check_features(ex: dict[str, Any], where: str, dim: str) -> list[str]:
+    feats = (ex.get("input") or {}).get("features") or {}
+    if not isinstance(feats, dict):
+        return [f"{where}: input.features must be a mapping"]
+    errs = []
+    for text, keys, ok in FEATURE_RULES.get((dim, ex.get("level")), []):  # type: ignore[arg-type]
+        if any(feats.get(k) is None for k in keys):
+            continue
+        try:
+            passed = ok(feats)
+        except (TypeError, ValueError, ZeroDivisionError):
+            passed = False
+        if not passed:
+            errs.append(f"{where}: features break the level-{ex.get('level')} anchor ({text})")
+    return errs
+
+
 class _StrictLoader(yaml.SafeLoader):
     """SafeLoader that rejects duplicate keys (PyYAML keeps the last one silently)."""
 
@@ -58,15 +144,21 @@ _StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _n
 def check_example(ex: dict[str, Any], where: str, dim: str) -> list[str]:
     errs: list[str] = []
     level, exp = ex.get("level"), ex.get("expected") or {}
+    if not isinstance(exp, dict) or not isinstance(ex.get("input") or {}, dict):
+        return [f"{where}: input and expected must be mappings"]
     evidence = (ex.get("input") or {}).get("evidence")
     if evidence is None:
         return [f"{where}: input.evidence missing (use [] for none)"]
+    if not isinstance(evidence, list):
+        return [f"{where}: input.evidence must be a list"]
     if any(not isinstance(e, dict) or not e.get("id") for e in evidence):
         return [f"{where}: every evidence item needs an id"]
     ids = [e["id"] for e in evidence]
     cited = exp.get("evidence_ids")
     if cited is None:
         return [f"{where}: expected.evidence_ids missing"]
+    if not isinstance(cited, list) or not all(isinstance(i, str) for i in cited):
+        return [f"{where}: expected.evidence_ids must be a list of ids"]
     score, conf = exp.get("score"), exp.get("confidence")
     if level == "abstain":
         if score is not None:
@@ -87,11 +179,14 @@ def check_example(ex: dict[str, Any], where: str, dim: str) -> list[str]:
         errs.append(f"{where}: cites ids not in its evidence: {unknown}")
     if dim == "risk":
         for fl in exp.get("risk_flags") or []:
+            if not isinstance(fl, dict) or not isinstance(fl.get("evidence_ids"), list):
+                errs.append(f"{where}: each risk flag needs a flag and a list of evidence_ids")
+                continue
             if fl.get("flag") not in RISK_FLAGS:
                 errs.append(f"{where}: unknown risk flag {fl.get('flag')!r}")
             if not fl.get("evidence_ids") or any(i not in ids for i in fl["evidence_ids"]):
                 errs.append(f"{where}: risk flag {fl.get('flag')!r} needs ids from its evidence")
-    return errs
+    return errs + check_features(ex, where, dim)
 
 
 def check_file(path: Path) -> list[str]:
@@ -114,12 +209,16 @@ def check_file(path: Path) -> list[str]:
     if doc["dimension"] != dim or doc["version"] != ver or doc["id"] != f"{dim}@v{ver}":
         errs.append(f"{path.name}: dimension/version/id disagree with the file name")
     anchors = doc["anchors"] or {}
+    if not isinstance(anchors, dict):
+        return [*errs, f"{path.name}: anchors must be a mapping of level -> text"]
     for lv in LEVELS:
         if not str(anchors.get(lv, "")).strip():
             errs.append(f"{path.name}: no anchor for level {lv}")
     if set(anchors) - set(LEVELS):
         errs.append(f"{path.name}: anchors outside 0-5: {sorted(set(anchors) - set(LEVELS))}")
     examples = doc["examples"] or []
+    if not isinstance(examples, list) or not all(isinstance(ex, dict) for ex in examples):
+        return [*errs, f"{path.name}: examples must be a list of mappings"]
     have = {ex.get("level") for ex in examples}
     for want in (*LEVELS, "abstain"):
         if want not in have:

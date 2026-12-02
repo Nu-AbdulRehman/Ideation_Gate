@@ -1,8 +1,10 @@
 from pathlib import Path
 
+import contracts
+import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import CONFIG_PATH, worked_input
+from tests.conftest import CONFIG_PATH, make_input, worked_input
 from verdict.main import create_app
 
 client = TestClient(create_app(str(CONFIG_PATH)))
@@ -12,7 +14,32 @@ BODY = worked_input().model_dump(mode="json")
 def test_health_and_ready() -> None:
     assert client.get("/health").json() == {"status": "ok"}
     r = client.get("/ready")
-    assert r.status_code == 200 and r.json()["engine"] == "m11@v1"
+    assert r.status_code == 200 and r.json() == {"status": "ready"}
+
+
+def test_metrics_and_request_id_come_from_the_shared_app() -> None:
+    r = client.post("/verdict", json=BODY, headers={"x-request-id": "req-1"})
+    assert r.headers["x-request-id"] == "req-1"
+    m = client.get("/metrics").text
+    assert 'http_requests_total{route="/verdict",status="200"}' in m
+
+
+@pytest.mark.parametrize(
+    "inp, label",
+    [
+        (worked_input(), "GO"),
+        (make_input(n_sources=1), "INSUFFICIENT_EVIDENCE"),  # evidence gate: stability null
+        (make_input(conf=0.1), "INSUFFICIENT_EVIDENCE"),  # low confidence: stability null
+        (make_input(effort_hours=1000), "NO-GO"),  # feasibility gate: score null
+    ],
+)
+def test_every_response_validates_as_the_shared_verdict_contract(inp, label) -> None:  # type: ignore[no-untyped-def]
+    # Review of #2: M3 and M1 validate against libs/contracts, so a gate-failed verdict
+    # (stability null) must pass the shared model too.
+    r = client.post("/verdict", json=inp.model_dump(mode="json"))
+    assert r.status_code == 200 and r.json()["verdict"] == label
+    shared = contracts.Verdict.model_validate(r.json())
+    assert shared.verdict == label
 
 
 def test_ready_fails_naming_the_config_but_health_stays_up(tmp_path: Path) -> None:
