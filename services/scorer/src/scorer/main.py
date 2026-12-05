@@ -1,0 +1,85 @@
+"""M10 HTTP surface: POST /score, GET /health, /ready, /metrics (design §4)."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from common.app import make_app
+from contracts import Dimension, DimensionScore
+from scorer.backends import Backend, LlamaCppBackend, OllamaBackend
+from scorer.config import Settings, load_settings
+from scorer.service import Scorer, load_rubrics
+
+log = logging.getLogger("scorer")
+
+
+class EvidenceBlock(BaseModel):
+    id: str = Field(pattern=r"^card_[0-9a-f]{8,}#c\d+$")
+    source: str = Field(max_length=40)
+    quote: str = Field(max_length=2000)
+
+
+class Idea(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    summary: str = Field(default="", max_length=1000)
+
+
+class ScoreBody(BaseModel):
+    dimension: Dimension
+    rubric_version: str = Field(pattern=r"^[a-z_]+@v\d+$")
+    idea: Idea
+    profile_summary: str = Field(default="", max_length=1000)  # accepted; not in the trained prompt
+    features: dict[str, Any] = Field(default_factory=dict)
+    evidence: list[EvidenceBlock] = Field(default_factory=list, max_length=30)
+    run_id: str | None = None
+    step_id: int | None = Field(default=None, ge=0)
+
+
+def make_backend(s: Settings) -> Backend:
+    if s.backend == "llamacpp":
+        return LlamaCppBackend(s.gguf_path)
+    return OllamaBackend(s.ollama_url, s.ollama_model, s.timeout_s)
+
+
+def create_app(settings: Settings | None = None, backend: Backend | None = None,
+               client: httpx.AsyncClient | None = None) -> FastAPI:
+    s = settings or load_settings()
+    rubrics = load_rubrics(s.rubrics_dir)
+    be = backend or make_backend(s)
+    http = client or httpx.AsyncClient(timeout=s.timeout_s)
+    scorer = Scorer(be, rubrics, s.tools_url, s.fallback_model, http)
+    warm = {"ok": False}
+
+    async def model_ready() -> None:
+        if not warm["ok"]:
+            await be.warm_up()  # /ready is true only after a warm-up call succeeds
+            warm["ok"] = True
+
+    async def rubrics_loaded() -> None:
+        if not rubrics:
+            raise RuntimeError("no rubric files")
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        await http.aclose()
+
+    app = make_app("scorer", ready_checks={"rubrics": rubrics_loaded, "model": model_ready},
+                   lifespan=lifespan)
+
+    @app.post("/score")
+    async def score(body: ScoreBody) -> DimensionScore:
+        if not scorer.known(body.rubric_version):
+            raise HTTPException(422, f"unknown rubric {body.rubric_version}")
+        if not body.rubric_version.startswith(body.dimension + "@"):
+            raise HTTPException(422, "rubric does not belong to this dimension")
+        return await scorer.score(body.model_dump())
+
+    return app
