@@ -95,7 +95,9 @@ class DimensionScore(Contract):
     score: float | None = Field(default=None, ge=0, le=5)  # null = abstained (D§4 M9)
     confidence: float = Field(ge=0, le=1)
     evidence_ids: list[str] = Field(default_factory=list, max_length=100)
-    features: dict[str, float | int | str | bool | None] = Field(default_factory=dict)
+    # Lists of strings too: skills_to_learn, components, regulated_keyword_hits (G§10 features).
+    features: dict[str, float | int | str | bool | list[str] | None] = Field(
+        default_factory=dict)
     reason: str = ""
     rubric_version: str
     model: str

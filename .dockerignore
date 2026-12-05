@@ -2,6 +2,7 @@
 **
 !libs/contracts/**
 !libs/common/**
+!libs/scoring/**
 !libs/pyproject.toml
 !services/**
 !jobs/**

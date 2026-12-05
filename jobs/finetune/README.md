@@ -19,10 +19,10 @@ published as a GitHub Release asset (G§6.2). The small run record `runs/<name>.
 | `runs/<name>.json`, `.SHA256SUMS`, `-check.json` | Committed run record, GGUF checksums and load-check transcript |
 | `data/smoke_raw.jsonl` | 20 hand-written smoke examples (`smoke@v0`), **not** training data |
 | `test_finetune.py` | Tests for the prompt format and data guards: `python -m pytest jobs/finetune` (no GPU needed; CI runs them through `pyproject.toml`) |
-| `features.py` | Code-computed FEATURES per dimension; the M9 scorers must use the same function |
+| `libs/scoring/features.py` | Code-computed FEATURES per dimension; the M9 validators import the same module |
 | `build_dataset.py` | Unlabelled rows: idea, evidence from M6, dimension, features |
 | `label_with_ollama.py` | Draft labels with Qwen2.5 14B, checked in code, resume-safe |
-| `components.py` | Feasibility component step: model lists parts + sizes, code gives effort_hours and hours_margin (decision 0008) |
+| `libs/scoring/components.py` | Feasibility component step: model lists parts + sizes, code gives effort_hours and hours_margin (decision 0008) |
 | `review_cli.py` | Hand-check in the terminal; writes `checked_by` |
 | `split.py` | Test set = the checked rows; their ideas and labelled-set ideas leave training |
 | `../../prompts/labeller@v1.yaml`, `components@v1.yaml` | The versioned labeller and component-step prompts |

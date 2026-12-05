@@ -4,7 +4,7 @@ A model lists a plan's components with a size S/M/L/XL; code turns that into hou
 config/effort.yaml (sizes x overhead). The scoring model never estimates hours: it receives
 `effort_hours` and `hours_margin` as FEATURES, and M11's feasibility gate uses the same
 `effort_hours`. M9 must use these functions too.
-TODO(M9): move into `libs/` with prompt.py and features.py once the validators service exists.
+Shared by the M10t dataset builder and the M9 validators (they import it from here).
 """
 
 from __future__ import annotations
