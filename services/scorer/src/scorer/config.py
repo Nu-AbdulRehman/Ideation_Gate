@@ -19,6 +19,16 @@ class Settings:
     fallback_model: str
 
 
+def _rubrics_dir(configured: str | None) -> Path:
+    """`RUBRICS_DIR` in the image; the repo's rubrics/ folder when run from a checkout."""
+    if configured:
+        return Path(configured)
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "rubrics").is_dir():
+            return parent / "rubrics"
+    return Path("rubrics")
+
+
 def load_settings() -> Settings:
     env = os.environ.get
     return Settings(
@@ -27,7 +37,7 @@ def load_settings() -> Settings:
         ollama_model=env("SCORER_MODEL", "scorer-lora"),
         gguf_path=env("SCORER_GGUF", "/models/scorer.gguf"),
         tools_url=env("TOOLS_URL", "http://tools:8000"),
-        rubrics_dir=Path(env("RUBRICS_DIR", str(Path(__file__).resolve().parents[4] / "rubrics"))),
+        rubrics_dir=_rubrics_dir(env("RUBRICS_DIR")),
         timeout_s=float(env("SCORER_TIMEOUT_S", "60")),
         fallback_model=env("SCORER_FALLBACK_MODEL", "openai/gpt-oss-120b"),
     )
