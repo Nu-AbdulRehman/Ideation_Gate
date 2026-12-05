@@ -4,6 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError, DIMENSIONS, type CompareSide } from "../api";
 
+// A gate or low confidence decides with no sensitivity run, so stability is null (M11).
+export function verdictLabel(i: {
+  verdict: string | null; verdict_version: number | null; stability: string | null;
+}): string {
+  if (!i.verdict) return "—";
+  return `${i.verdict} (v${i.verdict_version}${i.stability ? `, ${i.stability}` : ""})`;
+}
+
 export function History() {
   const q = useQuery({ queryKey: ["ideas"], queryFn: () => api.ideas() });
   if (q.isLoading) return <p>Loading…</p>;
@@ -15,7 +23,7 @@ export function History() {
         {q.data!.map((i) => (
           <tr key={i.id}>
             <td><Link to={`/ideas/${i.id}`}>{i.title}</Link></td>
-            <td>{i.verdict ? `${i.verdict} (v${i.verdict_version}, ${i.stability})` : "—"}</td>
+            <td>{verdictLabel(i)}</td>
             <td>{i.score ?? "—"}</td>
             <td>{new Date(i.created_at).toLocaleDateString()}</td>
           </tr>
