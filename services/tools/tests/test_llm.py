@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 
 import httpx
@@ -10,7 +11,7 @@ OK = {"choices": [{"message": {"content": '{"score": 3}'}}],
 
 
 def _llm(client, **kw):
-    body = {"role": "scorer", "model": "llama-3.3-70b-versatile",
+    body = {"role": "scorer", "model": "openai/gpt-oss-120b",
             "messages": [{"role": "user", "content": "score this"}], **kw}
     return client.post("/llm", json=body)
 
@@ -32,7 +33,14 @@ def test_success_counts_tokens_and_cost(make_client, upstream):
     body = r.json()
     assert body["content"] == '{"score": 3}'
     assert (body["tokens_in"], body["tokens_out"]) == (1000, 100)
-    assert abs(body["cost_usd"] - (1000 * 0.59 + 100 * 0.79) / 1e6) < 1e-12
+    assert abs(body["cost_usd"] - (1000 * 0.33 + 100 * 0.71) / 1e6) < 1e-12
+
+
+def test_reasoning_effort_from_models_yaml_is_sent(make_client, upstream):
+    upstream.on(GROQ, httpx.Response(200, json=OK))
+    assert _llm(make_client()).status_code == 200
+    sent = json.loads(upstream.requests[-1].content)
+    assert sent["reasoning_effort"] == "low"
 
 
 def test_429_honours_retry_after_then_succeeds(make_client, upstream):
