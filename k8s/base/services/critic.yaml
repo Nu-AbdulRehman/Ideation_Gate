@@ -1,0 +1,43 @@
+# M12 Critic and Guardrails: POST /check, /input-rail, /budget-gate (D§4 M12). Claims are checked
+# against kb evidence by the agent model (M5 /llm). Injection patterns and budgets come from the
+# ideagate-config ConfigMap (config/sources.yaml, config/budgets.yaml).
+apiVersion: v1
+kind: Service
+metadata: { name: critic, labels: { app: critic } }
+spec:
+  selector: { app: critic }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: critic, labels: { app: critic } }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: critic } }
+  template:
+    metadata: { labels: { app: critic } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      containers:
+        - name: critic
+          image: ideagate/critic:unset
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/ideagate, readOnly: true }
+          startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5, failureThreshold: 24 }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
+          # Estimate (HTTP glue and regexes; the model runs elsewhere); replace with `kubectl top` numbers
+          # in docs/report/resources.md.
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: config, configMap: { name: ideagate-config } }

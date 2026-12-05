@@ -1,0 +1,116 @@
+"""Claim check (M12 design §3): drop ids that don't exist, ask the model whether the quotes
+support the claim, and accept `supported` only if the cited ids are ones it was given."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+
+import httpx
+from prometheus_client import Counter
+
+from common.http import call
+from contracts import LLMMessage, LLMRequest
+
+CHECKS = Counter("claim_checks_total", "Claim checks", ["verdict"])
+VERDICTS = ("supported", "partial", "unsupported")
+
+
+class CheckerDown(RuntimeError):
+    """kb or the model route is unreachable: the caller gets a 502 naming it."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.name = name
+
+
+def one_line(text: str) -> str:
+    return " ".join(str(text).split())
+
+
+def parse(raw: str, given: set[str]) -> dict[str, Any]:
+    """Raises ValueError (with a message safe to send back to the model) when unusable."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"not valid JSON ({exc.msg})") from exc
+    if not isinstance(data, dict) or data.get("verdict") not in VERDICTS:
+        raise ValueError(f"verdict must be one of {list(VERDICTS)}")
+    used = data.get("quote_ids_used") or []
+    if not isinstance(used, list) or not all(isinstance(i, str) for i in used):
+        raise ValueError("quote_ids_used must be a list of ids")
+    return {"verdict": data["verdict"], "used": list(dict.fromkeys(used)),
+            "reason": one_line(data.get("reason") or "")[:300]}
+
+
+class ClaimChecker:
+    def __init__(self, client: httpx.AsyncClient, kb_url: str, tools_url: str,
+                 prompt: dict[str, Any], model: str) -> None:
+        self.client = client
+        self.kb, self.tools = kb_url.rstrip("/"), tools_url.rstrip("/")
+        self.prompt, self.model = prompt, model
+
+    async def valid_quotes(self, ids: list[str]) -> dict[str, str]:
+        """Evidence ids that exist in the kb, with their quotes (invented ids vanish here)."""
+        if not ids:
+            return {}
+        try:
+            resp = await call(self.client, "POST", f"{self.kb}/evidence/batch", json={"ids": ids})
+            resp.raise_for_status()
+            items = resp.json()["items"]
+            return {i["evidence_id"]: i["quote"] for i in items}
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            raise CheckerDown("kb") from exc
+
+    async def check_all(
+        self, claims: list[dict[str, Any]], run_id: str | None
+    ) -> list[dict[str, Any]]:
+        wanted = list(dict.fromkeys(i for c in claims for i in c["evidence_ids"]))
+        quotes = await self.valid_quotes(wanted)
+        return list(await asyncio.gather(*(self._one(c, quotes, run_id) for c in claims)))
+
+    async def _one(self, claim: dict[str, Any], quotes: dict[str, str],
+                   run_id: str | None) -> dict[str, Any]:
+        valid = [i for i in dict.fromkeys(claim["evidence_ids"]) if i in quotes]
+        if not valid:  # nothing real to check against: no model call (CLAUDE.md §1.4)
+            return self._result(claim["id"], "unsupported", "no evidence", [])
+        block = "\n".join(f"[{i}] {one_line(quotes[i])}" for i in valid)
+        msgs = [{"role": "system", "content": self.prompt["system"]},
+                {"role": "user",
+                 "content": f"CLAIM: {one_line(claim['text'])}\nEVIDENCE:\n{block}"}]
+        given = set(valid)
+        for _attempt in range(2):
+            raw = await self._llm(msgs, run_id)
+            try:
+                got = parse(raw, given)
+                break
+            except ValueError as exc:
+                msgs = [*msgs, {"role": "assistant", "content": raw[:2000]},
+                        {"role": "user", "content": self.prompt["retry_note"].format(error=exc)}]
+        else:  # two unusable answers: a claim we can't check is not accepted
+            return self._result(claim["id"], "unsupported", "check unavailable", [])
+        cited = [i for i in got["used"] if i in given]
+        if got["verdict"] != "unsupported" and (not cited or len(cited) != len(got["used"])):
+            # The model said supported/partial but cited nothing real: never accept that.
+            return self._result(claim["id"], "unsupported", "cited ids were not given", [])
+        return self._result(claim["id"], got["verdict"], got["reason"], cited)
+
+    async def _llm(self, msgs: list[dict[str, str]], run_id: str | None) -> str:
+        req = LLMRequest(role="agents", model=self.model, run_id=run_id, temperature=0,
+                         messages=[LLMMessage(**m) for m in msgs], max_tokens=400,
+                         response_format={"type": "json_object"})
+        try:
+            resp = await call(self.client, "POST", f"{self.tools}/llm",
+                              json=req.model_dump(mode="json"))
+            resp.raise_for_status()
+            content = resp.json()["content"]
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            raise CheckerDown("tools") from exc
+        return str(content)
+
+    @staticmethod
+    def _result(cid: str, verdict: str, reason: str, valid_ids: list[str]) -> dict[str, Any]:
+        CHECKS.labels(verdict).inc()
+        return {"id": cid, "supported": verdict == "supported", "verdict": verdict,
+                "reason": reason, "valid_ids": valid_ids}
