@@ -46,6 +46,8 @@ async def test_happy_path_runs_every_state_in_order_and_saves_the_card(api, net,
     assert [e["quote"] for e in run["result"]["evidence"]] == ["a quote"]
     assert [e for _, e, _ in store.events][-1] == "done"
     assert run["spent"]["steps"] == 6 and run["spent"]["tokens"] == 15
+    cost = store.names("cost")[0]  # the live panel shows spend against the budget (U3)
+    assert cost["spent_usd"] == 0.0001 and cost["budget_usd"] == 0.1
 
 
 async def test_evidence_counts_come_from_the_kb_not_the_validators(api, net, store):
