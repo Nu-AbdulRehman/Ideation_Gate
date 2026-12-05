@@ -21,6 +21,7 @@ resources:
   - services/agentops.yaml
   - services/ui.yaml
   - services/verdict.yaml
+  - services/validators.yaml
   - jobs/cronjobs.yaml
   - netpol/egress.yaml
   - netpol/ingress.yaml
@@ -44,6 +45,7 @@ configMapGenerator:
       - AGENTOPS_URL=http://agentops:8000
       - ORCHESTRATOR_URL=http://orchestrator:8000
       - CRITIC_URL=http://critic:8000
+      - VALIDATORS_URL=http://validators:8000
       - VERDICT_URL=http://verdict:8000
       - SOURCES_CONFIG=/etc/ideagate/sources.yaml
       - MODELS_CONFIG=/etc/ideagate/models.yaml

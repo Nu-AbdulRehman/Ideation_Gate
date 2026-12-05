@@ -170,3 +170,12 @@ def test_httpx_request_urls_are_not_logged():
 
     setup_logging("t")
     assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
+
+
+def test_dimension_score_features_may_hold_lists_of_strings() -> None:
+    from contracts import DimensionScore
+
+    s = DimensionScore(dimension="feasibility", score=None, confidence=0,
+                       features={"components": ["ui:M"], "effort_hours": 26.0, "x": None},
+                       rubric_version="feasibility@v1", model="m")
+    assert s.model_dump(mode="json")["features"]["components"] == ["ui:M"]
