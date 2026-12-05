@@ -11,9 +11,9 @@ Needs Docker, kubectl and k3d. From a clean clone:
 
 ```bash
 cp .env.example .env                       # set POSTGRES_PASSWORD and JWT_SECRET (>= 32 chars)
-k3d cluster create ideagate -p "8080:80@loadbalancer"
+k3d cluster create ideagate -p "8080:80@loadbalancer" --subnet 172.28.0.0/16   # fixed host IP for Ollama
 scripts/build_images.sh "$(git rev-parse --short HEAD)"
-k3d image import -c ideagate $(docker images --format '{{.Repository}}:{{.Tag}}' | grep ":$(git rev-parse --short HEAD)$")
+k3d image import -c ideagate --mode direct $(docker images --format '{{.Repository}}:{{.Tag}}' | grep ":$(git rev-parse --short HEAD)$")
 scripts/create_secrets.sh
 scripts/deploy.sh demo "$(git rev-parse --short HEAD)"
 scripts/seed_cluster.sh data/snapshot/kb.dump      # card snapshot (GitHub Release asset)
