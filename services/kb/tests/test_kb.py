@@ -32,6 +32,11 @@ def test_hybrid_fuses_both_and_rerank_reorders(client):
     assert reranked != hybrid and reranked[0] == C  # fake reranker prefers the shortest chunk
 
 
+def test_equal_scores_rank_by_chunk_id(client):
+    # "zzz" embeds orthogonal to every card, so all four distances tie.
+    assert _ids(_search(client, "zzz", k=4, mode="vector")) == [A, B, C, D]
+
+
 def test_filters_narrow_results(client):
     assert set(_ids(_search(client, "invoice", filters={"source": ["github"]}))) <= {C, D}
     assert _ids(_search(client, "invoice", filters={"kind": ["complaint"]})) == [B]

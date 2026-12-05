@@ -53,7 +53,7 @@ CARDS = [
      "Why is invoicing for freelancers still so painful? Every invoice tool is for agencies",
      axis((1, 1.0))),
     ("card_cccccccccccc", "notes-md", "github", True, False, "2025-01-10",
-     "notes-md. Export notes to markdown", axis((2, 1.0), (0, 0.5))),
+     "notes-md. Notes to markdown", axis((2, 1.0), (0, 0.5))),  # the shortest chunk
     ("card_dddddddddddd", "Billr", "github", True, False, "2026-06-01",
      "Billr. A simple invoice tool for freelancers with recurring invoices",
      axis((1, 0.9), (3, 0.4))),
@@ -71,7 +71,8 @@ def kb_dsn() -> Iterator[str]:
     dsn = make_conninfo(base, options=f"-c search_path={schema},public")
     apply(dsn, ROOT / "jobs/ingestion/migrations")
     with psycopg.connect(dsn) as c:
-        for cid, name, src, prod, comp, pub, text, v in CARDS:
+        # Reversed: heap order differs from id order, so a missing tie-break shows up.
+        for cid, name, src, prod, comp, pub, text, v in reversed(CARDS):
             lit = "[" + ",".join(map(str, v)) + "]"
             c.execute(
                 "INSERT INTO cards (id, name, source, url, published_at, fetched_at, text, "

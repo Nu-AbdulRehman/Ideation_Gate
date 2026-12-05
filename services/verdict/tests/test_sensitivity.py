@@ -94,6 +94,7 @@ def test_score_run_that_fails_the_duplicate_gate_counts_as_a_flip(cfg: VerdictCo
     assert v.gates.duplicate == "pass" and v.verdict == "GO"
     down = [f for f in v.sensitivity.flips if "differentiation score 3.0 -> 2.0" in f.change]
     assert down and down[0].verdict == "NO-GO" and "duplicate gate fails" in down[0].change
+    assert down[0].score is None  # a gate-failed run has no score, like a gate-failed verdict
     assert v.stability == "BORDERLINE"
 
 

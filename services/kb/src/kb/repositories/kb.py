@@ -63,8 +63,15 @@ class KbRepository:
         async with self.pool.connection() as conn:
             await conn.execute(SET_HNSW)
             cur = conn.cursor(row_factory=dict_row)
-            await cur.execute(f"{ROW} WHERE {where} ORDER BY c.embedding <=> %s::vector LIMIT %s",
-                              [*args, vec(q), n])
+            # Inner query keeps the HNSW index scan (ORDER BY the distance alone). relaxed_order
+            # returns it only roughly sorted, so the outer query sorts strictly, with chunk_id
+            # breaking ties: the same query always gives the same ranking.
+            await cur.execute(
+                "WITH r AS MATERIALIZED (SELECT c.chunk_id, c.card_id, c.text, c.source, k.url, "
+                "c.embedding <=> %s::vector AS d FROM chunks c JOIN cards k ON k.id = c.card_id "
+                f"WHERE {where} ORDER BY c.embedding <=> %s::vector LIMIT %s) "
+                "SELECT chunk_id, card_id, text, source, url FROM r ORDER BY d, chunk_id",
+                [vec(q), *args, vec(q), n])
             return await cur.fetchall()
 
     async def keyword_top(self, query: str, f: SearchFilters, n: int) -> list[dict[str, Any]]:
@@ -79,7 +86,7 @@ class KbRepository:
             cur = conn.cursor(row_factory=dict_row)
             await cur.execute(
                 f"{ROW}, websearch_to_tsquery('english', %s) q WHERE c.tsv @@ q AND {where} "
-                "ORDER BY ts_rank_cd(c.tsv, q) DESC LIMIT %s", [query, *args, n])
+                "ORDER BY ts_rank_cd(c.tsv, q) DESC, c.chunk_id LIMIT %s", [query, *args, n])
             return await cur.fetchall()
 
     async def chunks(self, ids: list[str]) -> list[dict[str, Any]]:

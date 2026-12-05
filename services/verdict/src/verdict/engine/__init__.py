@@ -75,7 +75,11 @@ def evaluate(inp: VerdictInput, cfg: VerdictConfig) -> Verdict:
             runs=len(core.runs),
             flipped=len(core.flips),
             flips=[
-                Flip(change=r.change, score=round_to(r.score, 1), verdict=r.verdict)
+                Flip(
+                    change=r.change,
+                    score=None if r.score is None else round_to(r.score, 1),
+                    verdict=r.verdict,
+                )
                 for r in core.flips
             ],
         ),
