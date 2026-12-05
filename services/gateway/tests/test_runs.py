@@ -211,6 +211,23 @@ def test_history_versions_and_compare(make_client, dsn):
     assert c.get("/compare", params={"a": "bad", "b": f"{idea_id}:2"}).status_code == 422
 
 
+def test_card_returns_only_what_the_screen_shows_and_only_to_the_owner(make_client, dsn):
+    a, b = make_client(), make_client()
+    login(a, "a@x.io")
+    login(b, "b@x.io")
+    idea_id = _validate(a).json()["idea_id"]
+    assert a.get(f"/ideas/{idea_id}/versions/1/card").status_code == 404  # nothing saved yet
+    doc = {"verdict": {"verdict": "GO"}, "evidence": [{"id": "card_aaaaaaaa#c0"}],
+           "extras": {"components": []}, "idea": {"title": "t"},
+           "verdict_input": {"profile": {"hours_per_week": 10}}}
+    sql(dsn, "UPDATE idea_versions SET structured = %s::jsonb WHERE idea_id = %s",
+        (json.dumps(doc), idea_id))
+    got = a.get(f"/ideas/{idea_id}/versions/1/card")
+    assert got.status_code == 200 and got.json()["verdict"] == {"verdict": "GO"}
+    assert "verdict_input" not in got.json()  # the engine's input (profile) is not exposed
+    assert b.get(f"/ideas/{idea_id}/versions/1/card").status_code == 403
+
+
 def test_compare_refuses_other_users_ideas(make_client):
     a, b = make_client(), make_client()
     login(a, "a@x.io")

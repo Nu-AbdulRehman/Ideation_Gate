@@ -124,3 +124,115 @@ describe("verdictLabel", () => {
     expect(verdictLabel({ verdict: null, verdict_version: null, stability: null })).toBe("—");
   });
 });
+
+import { ApprovalModal, QuestionPanel } from "./components/Prompts";
+import { VerdictCard, num } from "./components/VerdictCard";
+import { api, type Card, type DimScore } from "./api";
+
+const dim = (d: DimScore["dimension"], score: number | null, ids: string[] = ["card_aaaaaaaa#c0"]): DimScore =>
+  ({ dimension: d, score, confidence: score === null ? 0 : 0.8, evidence_ids: score === null ? [] : ids,
+     reason: score === null ? "no evidence" : "people lose hours booking" });
+
+function makeCard(over: Partial<Card["verdict"]> = {}, extras: Card["extras"] = {}): Card {
+  return {
+    verdict: {
+      verdict: "GO", stability: "STABLE", score: 70.04, confidence: 0.81,
+      gates: { evidence: "pass", feasibility: "pass", risk: "pass", duplicate: "pass" }, gate_details: {},
+      missing: null, abstained: [], weakest_dimension: "competition", floor_breaches: [],
+      what_would_make_go: [], what_would_make_go_note: null,
+      thresholds: { T_go: 70, T_no: 50, floor: 1.5 },
+      sensitivity: { runs: 14, flipped: 0, flips: [] },
+      versions: { engine: "m11@v1", rubrics: "r1", profile_weights: "w1" },
+      scores: [dim("demand_pain", 3.5), dim("competition", 2), dim("differentiation", 3),
+               dim("feasibility", 4), dim("risk", 3.5), dim("learning", 4.5)],
+      ...over,
+    },
+    evidence: [{ id: "card_aaaaaaaa#c0", source: "hackernews", quote: "I lose hours booking", url: "https://x.example/1" }],
+    extras, idea: { title: "LabSlot" },
+  };
+}
+
+describe("VerdictCard", () => {
+  it("shows two decimals so 70.04 is not read as exactly 70", () => {
+    render(<VerdictCard card={makeCard()} ideaId="idea_1" version={1} />);
+    expect(screen.getByTestId("score")).toHaveTextContent("70.04");
+    expect(num(null)).toBe("—");
+    expect(screen.getByTestId("stability")).toHaveTextContent("STABLE");
+  });
+
+  it("explains a pivot that comes from abstained dimensions", () => {
+    const scores = [dim("demand_pain", null), dim("competition", 2), dim("differentiation", 3),
+                    dim("feasibility", 4), dim("risk", 3.5), dim("learning", 4.5)];
+    render(<VerdictCard card={makeCard({ verdict: "PIVOT", abstained: ["demand_pain"], scores })}
+                        ideaId="idea_1" version={1} />);
+    expect(screen.getByTestId("abstain-note")).toHaveTextContent(/Demand & pain/);
+    expect(screen.getByTestId("score-demand_pain")).toHaveTextContent("abstained");
+  });
+
+  it("says what is missing for insufficient evidence and shows no stability", () => {
+    render(<VerdictCard card={makeCard({ verdict: "INSUFFICIENT_EVIDENCE", stability: null, score: null,
+      missing: "2 sources on 1 platform; need 3 on 2", gates: { evidence: "fail", feasibility: "pass", risk: "pass", duplicate: "pass" },
+      gate_details: { evidence: "only 2 sources" } })} ideaId="idea_1" version={1} />);
+    expect(screen.getByRole("note")).toHaveTextContent("2 sources on 1 platform");
+    expect(screen.getByTestId("score")).toHaveTextContent("—");
+    expect(screen.getByTestId("stability")).toHaveTextContent(/no stability check/);
+    expect(screen.getByText(/evidence gate: only 2 sources/)).toBeInTheDocument();
+  });
+
+  it("shows a null flip score as a dash, not 'null'", () => {
+    render(<VerdictCard card={makeCard({ stability: "BORDERLINE", sensitivity: { runs: 14, flipped: 1,
+      flips: [{ change: "risk weight +20%", score: null, verdict: "NO-GO" }] } })} ideaId="idea_1" version={1} />);
+    expect(screen.getByTestId("flip-score")).toHaveTextContent("score —");
+    expect(document.body).not.toHaveTextContent("null");
+  });
+
+  it("starts a challenge for one dimension and a what-if for one listed change", async () => {
+    const challenge = vi.spyOn(api, "challenge").mockResolvedValue({ run_id: "run_c" });
+    const whatif = vi.spyOn(api, "whatif").mockResolvedValue({ run_id: "run_w", new_version: 2 });
+    const onRun = vi.fn();
+    const card = makeCard({ verdict: "PIVOT", score: 64.1, what_would_make_go: [{
+      change: "raise competition 2 → 3", changes: [{ dimension: "competition", from_score: 2, to_score: 3 }],
+      total_raise: 1, new_score: 71.2, new_verdict: "GO", stable: false }] });
+    render(<VerdictCard card={card} ideaId="idea_1" version={1} onRun={onRun} />);
+    await userEvent.click(screen.getAllByText("Challenge")[1]);  // competition
+    expect(challenge).toHaveBeenCalledWith("idea_1", 1, "competition", 0);
+    await userEvent.click(screen.getByText("Try this"));
+    expect(whatif).toHaveBeenCalledWith("idea_1", 1, 0);
+    expect(onRun).toHaveBeenNthCalledWith(1, "run_c");
+    expect(onRun).toHaveBeenNthCalledWith(2, "run_w");
+    expect(screen.getByText(/\(borderline\)/)).toBeInTheDocument();
+  });
+
+  it("links evidence quotes to their source", () => {
+    render(<VerdictCard card={makeCard()} ideaId="idea_1" version={1} />);
+    const link = screen.getAllByRole("link", { name: "I lose hours booking" })[0];
+    expect(link).toHaveAttribute("href", "https://x.example/1");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+  });
+});
+
+describe("clarifying question and approval", () => {
+  it("sends the answer with the question id", async () => {
+    const answer = vi.spyOn(api, "answer").mockResolvedValue(undefined);
+    const onSent = vi.fn();
+    render(<QuestionPanel runId="run_1" q={{ id: "run_1-q1", text: "Who is this for?" }} onSent={onSent} />);
+    const send = screen.getByText("Answer");
+    expect(send).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Who is this for?"), " lab managers ");
+    await userEvent.click(send);
+    expect(answer).toHaveBeenCalledWith("run_1", "run_1-q1", "lab managers");
+    expect(onSent).toHaveBeenCalled();
+  });
+
+  it("states the cost before asking, and sends approve or decline", async () => {
+    const approve = vi.spyOn(api, "approve").mockResolvedValue(undefined);
+    render(<ApprovalModal runId="run_1" onSent={() => {}}
+      a={{ id: "run_1-a1", action: "deep_search", estimate: { pages: 6 }, remaining: { pages: 40 } }} />);
+    expect(screen.getByRole("dialog")).toHaveTextContent("6 pages");
+    expect(screen.getByRole("dialog")).toHaveTextContent("40 left");
+    await userEvent.click(screen.getByText("Continue without"));
+    expect(approve).toHaveBeenCalledWith("run_1", "run_1-a1", "decline");
+    await userEvent.click(screen.getByText("Approve"));
+    expect(approve).toHaveBeenLastCalledWith("run_1", "run_1-a1", "approve");
+  });
+});
