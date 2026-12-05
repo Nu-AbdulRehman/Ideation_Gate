@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Title** | Edge rules for abstentions, rounding, "weakest dimension" and what-if in M11 |
-| **Status** | ASSUMED (Member 2, 2026-12-01). Needs Member 1's confirmation in the PR review. |
+| **Status** | DECIDED (proposed by Member 2, 2026-12-01; confirmed by Member 1, 2026-12-05). |
 | **Context** | D§5 fixes the gates, formula, thresholds, challenge and sensitivity, but not: what an abstained dimension counts as; whether thresholds compare the rounded or unrounded score; how to pick the "weakest dimension"; what "smallest change" means for what-if; what the card shows when a gate fails. Each changes outputs at the edges, so each must be decided once and tested. |
 | **Options** | **Abstention:** (1) score 0, confidence 0, also a floor breach; (2) leave it out and renormalise the other weights; (3) always INSUFFICIENT_EVIDENCE. **Rounding:** (1) compare unrounded; (2) compare after rounding to 1 dp. **Weakest:** (1) a breached floor dimension, else the floor dimension with the fewest weighted points; (2) the lowest raw score; (3) the most points lost, w·(5−s). **What-if:** (1) single raises in 0.5 steps up to +2, then pairs, keeping only results that are GO *and* stable; (2) any change that gives GO. |
 | **Decision** | Abstention (1); rounding (1); weakest (1); what-if (1). A failed gate means no score is reported (Figure 4: "only an idea that passes every gate is scored"), but all four gate results are still shown. |
