@@ -38,6 +38,20 @@ kb's CPU request is below its peak on purpose: a search is a 1.3 s burst and the
 idle between them, so requesting 2.3 cores would reserve a third of the demo laptop for
 nothing. The limit sits just above the measured peak.
 
+## Measurement 3 — 2026-12-05, verdict (M11) in k3d
+
+The `verdict:1a5cbc4` image was deployed alone into the demo cluster. The load was the
+D§5.4 worked example (GO, BORDERLINE, 70.5): 1,500 `POST /verdict` calls at 8 in parallel
+from the gateway pod. Each call runs the gates, the score, sensitivity (14 runs) and
+what-if (up to ~270 engine evaluations). Readings are from `kubectl top`.
+
+| container | idle | peak CPU | peak memory | latency | set request | set limit |
+|---|---|---|---|---|---|---|
+| verdict | 3m / 42Mi | 370m | 45Mi (flat) | p50 237 ms, p95 424 ms | 50m / 64Mi | 500m / 256Mi |
+
+Memory doesn't grow with load (pure computation, no cache). The CPU limit sits above the
+measured peak, so 8 concurrent verdicts aren't throttled.
+
 ## To do before the report
 
 Re-run on the dev cluster with the snapshot loaded and a few real Validate runs, then update
