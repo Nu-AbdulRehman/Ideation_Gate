@@ -132,7 +132,7 @@ class Thresholds(_Out):
 
 class Flip(_Out):
     change: str
-    score: float
+    score: float | None  # null when the changed input fails a gate (no score, like the verdict)
     verdict: VerdictLabel
 
 

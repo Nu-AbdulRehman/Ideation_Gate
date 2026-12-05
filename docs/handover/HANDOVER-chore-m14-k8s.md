@@ -40,7 +40,9 @@ mypy, egress check, image builds + Trivy, kubeconform. Deployed on k3d: all pods
 4. **Snapshot:** `scripts/export_snapshot.sh` → upload `data/snapshot/kb.dump` as a Release
    asset.
 5. **Member 2's services** in `k8s/base` (verdict after #2, then orchestrator, ideation,
-   validators, scorer, critic) + the Ollama-host egress rule for `llm-client: "true"` pods.
+   validators, scorer, critic). Model-client pods carry `llm-client: "true"`. The demo
+   overlay already has the Ollama host rule (`k8s/overlays/demo/ollama.yaml`). The dev
+   overlay needs the same file with Member 2's host IP in place of 172.28.0.1.
 6. **Re-measure** kb and postgres resources with data loaded (`docs/report/resources.md`).
 7. **Deferred to Member 2's work:** M13 replay re-run and eval harness (need M3 and the
    labelled set); gateway ↔ M3/M12 integration test; UI Validate/verdict screens.
