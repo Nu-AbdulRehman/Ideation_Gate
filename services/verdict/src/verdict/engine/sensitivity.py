@@ -39,7 +39,7 @@ def least_confident(scores: Mapping[Dimension, DimensionScore]) -> Dimension | N
 class Run:
     change: str
     verdict: VerdictLabel
-    score: Decimal
+    score: Decimal | None  # None when the run fails a gate: a gate-failed idea is not scored
 
 
 def sensitivity_runs(
@@ -71,7 +71,7 @@ def sensitivity_runs(
                     f"{lc} score {fmt_score(values[lc])} -> {fmt_score(moved)} "
                     f"(least confident{note})",
                     label,
-                    c.score,
+                    None if failed is not None else c.score,
                 )
             )
     return runs

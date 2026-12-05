@@ -2,7 +2,8 @@
 # CronJobs suspended (data comes from the snapshot), HPA kept but capped at 2.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: [../../base]
+namespace: idea-validator
+resources: [../../base, ollama.yaml]
 patches:
   - target: { kind: CronJob }
     patch: |-
