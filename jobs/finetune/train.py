@@ -86,9 +86,9 @@ def main() -> None:
     ap.add_argument(
         "--exclude-ideas",
         type=Path,
-        nargs="*",
-        default=[],
-        help="JSONL files whose idea_ids must not be trained on (test set, labelled set)",
+        nargs="+",
+        help="JSONL files whose idea_ids must not be trained on (data/test.jsonl). Required "
+        "unless --allow-checked (smoke run), so the test set can't be forgotten",
     )
     ap.add_argument(
         "--allow-checked",
@@ -97,6 +97,8 @@ def main() -> None:
     )
     ap.add_argument("--fp32", action="store_true", help="fp32 base weights if fp16 gives NaN loss")
     args = ap.parse_args()
+    if not args.exclude_ideas and not args.allow_checked:
+        raise SystemExit("--exclude-ideas data/test.jsonl is required (CLAUDE.md §1.13)")
     if Path(args.base).is_dir() and not args.base_id:
         raise SystemExit("--base is a local path: pass --base-id (the HF id) for the run record")
 
@@ -114,7 +116,7 @@ def main() -> None:
     transformers.set_seed(args.seed)
 
     rows = load_rows(args.data)
-    excluded = idea_ids(args.exclude_ideas)
+    excluded = idea_ids(args.exclude_ideas or [])
     train_rows, val_rows = split_by_idea(
         rows, args.val_frac, args.seed, excluded, allow_checked=args.allow_checked
     )
