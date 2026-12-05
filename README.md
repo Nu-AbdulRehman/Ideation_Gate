@@ -7,7 +7,9 @@ INSUFFICIENT EVIDENCE with evidence, confidence and stability. Rules for contrib
 
 ## Run it on Kubernetes (k3d)
 
-Needs Docker, kubectl and k3d. From a clean clone:
+Needs Docker, kubectl and k3d. On Windows, run the commands and `scripts/*.sh` from **Git Bash**
+(PowerShell opens `.sh` files instead of running them). If Git Bash can't find `kubectl`, open a
+new window or add Docker Desktop's `resources/bin` folder to `PATH`. From a clean clone:
 
 ```bash
 cp .env.example .env                       # set POSTGRES_PASSWORD and JWT_SECRET (>= 32 chars)
@@ -16,7 +18,7 @@ scripts/build_images.sh "$(git rev-parse --short HEAD)"
 k3d image import -c ideagate --mode direct $(docker images --format '{{.Repository}}:{{.Tag}}' | grep ":$(git rev-parse --short HEAD)$")
 scripts/create_secrets.sh
 scripts/deploy.sh demo "$(git rev-parse --short HEAD)"
-scripts/seed_cluster.sh data/snapshot/kb.dump      # card snapshot (GitHub Release asset)
+scripts/seed_cluster.sh data/snapshot/kb.dump      # card snapshot (GitHub Release asset); --replace to reload a filled kb
 curl localhost:8080/api/health
 ```
 
