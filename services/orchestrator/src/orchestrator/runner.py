@@ -100,7 +100,8 @@ class Runner:
         sid, started = ctx.step_id, time.perf_counter()
         await self.store.update_run(ctx.run_id, state=state, spent=ctx.spent)
         await self.store.step(ctx.run_id, sid, state, agent, "running")
-        await self.store.emit(ctx.run_id, "step", {"state": state, "step_id": sid})
+        await self.store.emit(ctx.run_id, "step", {"state": state, "step_id": sid,
+                                                     "agent": agent or "m3"})
         status = "ok"
         try:
             yield sid
@@ -118,11 +119,16 @@ class Runner:
                     kind="decision", tool=state, latency_ms=elapsed * 1000,
                     error=None if status == "ok" else "step failed", ts=datetime.now(UTC)))
 
-    def charge(self, ctx: Ctx, tokens: float = 0, usd: float = 0.0, pages: float = 0) -> None:
+    async def charge(self, ctx: Ctx, tokens: float = 0, usd: float = 0.0,
+                     pages: float = 0) -> None:
         ctx.spent["tokens"] += tokens
         ctx.spent["usd"] = round(ctx.spent["usd"] + usd, 6)
         ctx.spent["pages"] += pages
         per = self.budgets["per_run"]
+        # The live panel shows spend against the budget as it grows (U3).
+        await self.store.emit(ctx.run_id, "cost", {
+            "spent_usd": ctx.spent["usd"], "budget_usd": per["max_cost_usd"],
+            "tokens": ctx.spent["tokens"], "pages": ctx.spent["pages"]})
         if ctx.spent["tokens"] > per["max_tokens"] or ctx.spent["usd"] > per["max_cost_usd"]:
             raise RunStopped("STOPPED_BUDGET", "the run used up its token or cost budget")
 

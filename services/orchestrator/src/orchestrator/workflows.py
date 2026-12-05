@@ -123,8 +123,8 @@ class Workflows:
                 resp = await self.up.llm(msgs, ctx.run_id, ctx.step_id)
             except UpstreamError:
                 break  # M5/Groq down: ask the user instead of guessing
-            self.r.charge(ctx, tokens=resp.get("tokens_in", 0) + resp.get("tokens_out", 0),
-                          usd=float(resp.get("cost_usd", 0)))
+            await self.r.charge(ctx, tokens=resp.get("tokens_in", 0) + resp.get("tokens_out", 0),
+                                usd=float(resp.get("cost_usd", 0)))
             try:
                 return parse_intake(resp["content"])
             except (ValueError, KeyError) as exc:
@@ -151,7 +151,7 @@ class Workflows:
         if go:
             try:
                 await self.up.scout(query, SCOUT_ESTIMATE_PAGES, ctx.run_id)
-                self.r.charge(ctx, pages=SCOUT_ESTIMATE_PAGES)
+                await self.r.charge(ctx, pages=SCOUT_ESTIMATE_PAGES)
                 await self.store.emit(ctx.run_id, "tool", {"tool": "scout", "pages": 6})
                 items = await self.up.search(query, 30, ctx.run_id)
             except UpstreamError:  # continue with what we have; the verdict says what's missing
