@@ -33,10 +33,10 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-import components as comp
-import features as feats
 from label_with_ollama import ChatError, ollama_chat
 from prompt import DIMENSIONS
+from scoring import components as comp
+from scoring import features as feats
 
 WEAK_SHARE = 0.15
 K_RETRIEVE = 10
