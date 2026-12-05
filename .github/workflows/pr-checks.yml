@@ -23,6 +23,7 @@ jobs:
       # No agent may reach the internet except M5 (CLAUDE.md §1.7): fail on hard-coded
       # external hosts outside services/tools and the config that M5 reads.
       - run: scripts/check_egress.sh
+      - run: scripts/check_versions.sh   # verdict cache-key versions match M11 config (§1.11)
       # Prompts and rubrics are never edited in place (CLAUDE.md §1.12, G§7).
       - name: registry check
         run: |
