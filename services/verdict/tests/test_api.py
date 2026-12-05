@@ -138,3 +138,33 @@ def test_oversized_lists_are_rejected() -> None:
     ]
     r = client.post("/challenge-apply", json={"verdict_input": BODY, "accepted_objections": objs})
     assert r.status_code == 422
+
+
+def test_gate_failed_flip_serialises_with_a_null_score() -> None:
+    # The UI reads this JSON: a sensitivity run that fails a gate has no score ("—"), like a
+    # gate-failed verdict. Pin the wire format (follow-up from the #29 review).
+    dup = {
+        "product_name": "Rival",
+        "card_id": "card_00000000aa",
+        "similarity": 0.9,
+        "same_customer": True,
+    }
+    conf = {d: 0.9 for d in ("demand_pain", "competition", "feasibility", "risk", "learning")}
+    inp = make_input(
+        {
+            "demand_pain": 5.0,
+            "competition": 5.0,
+            "feasibility": 5.0,
+            "risk": 5.0,
+            "learning": 5.0,
+            "differentiation": 3.0,
+        },
+        conf={**conf, "differentiation": 0.6},
+        duplicate_candidate=dup,
+    )
+    r = client.post("/verdict", json=inp.model_dump(mode="json"))
+    assert r.status_code == 200
+    flips = r.json()["sensitivity"]["flips"]
+    gate = [f for f in flips if "duplicate gate fails" in f["change"]]
+    assert gate and gate[0]["score"] is None and gate[0]["verdict"] == "NO-GO"
+    assert all(f["score"] is not None for f in flips if "weight" in f["change"])
