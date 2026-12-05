@@ -1,9 +1,11 @@
-# LLM providers (design §3, decision 2026-12-01). Mounted as the `models-config` ConfigMap.
+# LLM providers (design §3, decision 0009). Mounted as the `models-config` ConfigMap.
 # Groq is reached only through M5 POST /llm (the key lives only in the tools pod).
-# Prices are USD per million tokens; rpm/tpm are Groq free-tier limits. These are starting
-# values NOT yet checked against https://console.groq.com/docs/rate-limits and the pricing
-# page: Member 1 checks them once the Groq key exists, and again before the demo.
-version: m1
+# Prices: USD per million tokens, from Groq's model pages (2026-12-05); check
+# https://console.groq.com/docs/models before the demo. rpm/tpm: free-tier limits for this
+# key, measured from Groq's x-ratelimit headers on 2026-12-05 (tpm) and Groq's rate-limit
+# docs (rpm). The same key also has 1,000 requests and 200,000 tokens per model per day
+# (decision 0009): at the 120k-token run budget that is one or two full runs a day.
+version: m2
 
 groq:
   base_url: https://api.groq.com/openai/v1
@@ -11,19 +13,21 @@ groq:
   default_backoff_seconds: 2
   max_backoff_seconds: 20
   models:
-    llama-3.3-70b-versatile:
-      price_in: 0.59
-      price_out: 0.79
+    openai/gpt-oss-120b:
+      price_in: 0.33
+      price_out: 0.71
       rpm: 30
-      tpm: 12000
-    llama-3.1-8b-instant:
-      price_in: 0.05
-      price_out: 0.08
+      tpm: 8000
+      reasoning_effort: low   # measured: 207 -> 70 output tokens, same answer (decision 0009)
+    openai/gpt-oss-20b:
+      price_in: 0.17
+      price_out: 0.36
       rpm: 30
-      tpm: 6000
+      tpm: 8000
+      reasoning_effort: low
 
 # role -> provider chain. M10 scorer: always local, Groq is its only fallback (CLAUDE.md §1.9).
 roles:
-  scorer:  {primary: ollama:scorer-lora, fallback: groq:llama-3.3-70b-versatile}
-  agents:  {primary: groq:llama-3.3-70b-versatile, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}
-  cheap:   {primary: groq:llama-3.1-8b-instant, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}
+  scorer:  {primary: ollama:scorer-lora, fallback: groq:openai/gpt-oss-120b}
+  agents:  {primary: groq:openai/gpt-oss-120b, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}
+  cheap:   {primary: groq:openai/gpt-oss-20b, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}

@@ -72,6 +72,8 @@ class GroqProxy:
         }
         if req.response_format:
             payload["response_format"] = req.response_format
+        if spec.get("reasoning_effort"):  # reasoning models: thinking tokens count against limits
+            payload["reasoning_effort"] = spec["reasoning_effort"]
         start = time.perf_counter()
         data = await self._post(payload, model, req.fallback)
         latency = (time.perf_counter() - start) * 1000
