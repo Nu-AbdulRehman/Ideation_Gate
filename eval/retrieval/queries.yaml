@@ -1,0 +1,388 @@
+# Hand-written retrieval queries (D§4 M6, G§8.1; CLAUDE.md §1.14).
+# Each query's relevant ids were judged by hand by its author, from keyword candidate
+# pools built with plain SQL (no /search, no embeddings, no ranking).
+# 20 queries, 263 relevant ids. Change a query or its ids only before the baseline exists.
+queries:
+  - id: q01
+    author: member1
+    kind: Problem in plain words
+    query: "Freelancers have a hard time managing different income streams."
+    filters: {}
+    relevant:
+      - card_b203de743e4a
+      - card_4302e2f1e800
+      - card_69d415081090
+      - card_ec6f8fae38d1
+      - card_d7489110fc1a
+      - card_47b57b00d835
+      - card_d35130544275
+      - card_be49310ecc22
+      - card_c88fcd060eac
+      - card_d067ae8d1340
+  - id: q02
+    author: member1
+    kind: Problem in plain words
+    query: "Students cannot contact teachers easily."
+    filters: {}
+    relevant:
+      - card_712ab43bf6ce
+      - card_fb5c6857a275
+      - card_9c32795340d7
+      - card_ff4993f7c086
+  - id: q03
+    author: member1
+    kind: Problem in plain words
+    query: "Students cannot manage their course material in one place."
+    filters: {}
+    relevant:
+      - card_dac8846c15dc
+      - card_faed245c02a0
+      - card_36e45d3e05e5
+      - card_19b909d4c9f3
+  - id: q04
+    author: member2
+    kind: Problem in plain words
+    query: "No way to locally host an AI model easily."
+    filters: {}
+    relevant:
+      - card_e36a378cdaaf
+      - card_36abc95d9167
+      - card_186d047636bd
+      - card_1a15bab0155e
+      - card_28ed89587295
+      - card_1b37743addd8
+      - card_21d7a0caf5e5
+      - card_64777d16cfc6
+      - card_8d734ee634a7
+      - card_a7616f0ca21c
+      - card_775c29c58293
+      - card_512447d77dff
+      - card_3178ba9c1900
+      - card_6f03a445a20f
+      - card_508c23364071
+      - card_5e4db79cbd5f
+      - card_5d6cd09fe3fe
+      - card_1e2d413c2672
+      - card_f08174de86d4
+      - card_ab8a494a7da9
+      - card_897757444dd6
+      - card_a77be649d8e6
+  - id: q05
+    author: member2
+    kind: Problem in plain words
+    query: "The tax calculation system is too complicated for lay people."
+    filters: {}
+    relevant:
+      - card_7c29d0c29560
+      - card_6c13a429901a
+      - card_0a27d9d86e5f
+      - card_9b9bdeada720
+      - card_44b74968900b
+      - card_8095fff4e7c1
+      - card_e8766b1c13c9
+      - card_1fa1ca35b708
+  - id: q06
+    author: member2
+    kind: Product type (competitors)
+    query: "A spending management app."
+    filters: {kind: [product]}
+    relevant:
+      - card_52e61e45cb38
+      - card_e29b1febd0e5
+      - card_429d708e697e
+      - card_e3caf4d78792
+      - card_7055d487c57a
+      - card_e68a0b1c0b2d
+      - card_745aaeebc839
+      - card_6a486b535cad
+      - card_860cb4a832eb
+      - card_1b2115385048
+      - card_cde139128afa
+      - card_91291a8d8b42
+      - card_25e2c9f868ff
+      - card_fdd080307fa5
+      - card_2b60e220e1a5
+      - card_29d6dab3a111
+      - card_1e84e1e6a29d
+      - card_34d7bffd8f31
+      - card_108db280fb53
+      - card_1526602424fa
+      - card_aea51c170194
+      - card_3bc701125623
+  - id: q07
+    author: member1
+    kind: Product type (competitors)
+    query: "A tax calculator website."
+    filters: {kind: [product]}
+    relevant:
+      - card_fab51362378b
+      - card_e807af6f173f
+      - card_0a27d9d86e5f
+      - card_9b9bdeada720
+      - card_44b74968900b
+      - card_c954045db119
+      - card_8095fff4e7c1
+      - card_e8766b1c13c9
+      - card_1fa1ca35b708
+  - id: q08
+    author: member1
+    kind: Product type (competitors)
+    query: "Storage manager app."
+    filters: {kind: [product]}
+    relevant:
+      - card_d2cd48f0ee7e
+      - card_4ea5eb22fdff
+      - card_bb868f358250
+      - card_7df58d13df9c
+      - card_e618118b686e
+      - card_afcd87aac174
+      - card_dc93a15e0c32
+  - id: q09
+    author: member2
+    kind: Product type (competitors)
+    query: "A health tracker app."
+    filters: {kind: [product]}
+    relevant:
+      - card_c0530b54f4eb
+      - card_df10b34fb4b6
+      - card_7a2751be2698
+      - card_aea344916e08
+      - card_2138a89605a1
+      - card_4dde9f54ae4d
+      - card_985e2e4c1c42
+      - card_00fdc54fe8ac
+      - card_a8316ceb509d
+      - card_2848f7a95062
+      - card_678d11d8a6a0
+      - card_0e0cc4e35f6e
+      - card_e39a7a8c3688
+      - card_8aa9b6f1aea8
+      - card_b648dffde876
+      - card_9a27abb7fb91
+      - card_1cb06e34390e
+      - card_30d7af527798
+      - card_712552b75dce
+      - card_784d24a2fdae
+      - card_563c1fdfce9a
+      - card_9b583e5eb798
+      - card_7fb5b13f9584
+      - card_e1ae984d253f
+      - card_4b84f905bc7a
+      - card_23011c4cae89
+      - card_a289a364120d
+      - card_f58de54dd558
+      - card_08231bdf0309
+      - card_7a5bbbcb8d28
+      - card_8e551bcaf21d
+  - id: q10
+    author: member2
+    kind: Complaints only (gaps)
+    query: "Students frustrated with accessing course materials."
+    filters: {kind: [complaint]}
+    relevant:
+      - card_dac8846c15dc
+      - card_6a3d719015c9
+      - card_3b13899610a9
+  - id: q11
+    author: member2
+    kind: Complaints only (gaps)
+    query: "No privacy in calling AI APIs."
+    filters: {kind: [complaint]}
+    relevant:
+      - card_5dea6458df7c
+      - card_88ba03966917
+      - card_0001524b78df
+      - card_5d6cd09fe3fe
+      - card_866138fb0ae3
+      - card_3854326a8956
+      - card_1237264326cf
+      - card_04a01798a278
+  - id: q12
+    author: member2
+    kind: Complaints only (gaps)
+    query: "We cannot access relevant news headlines easily."
+    filters: {kind: [complaint]}
+    relevant:
+      - card_6c44a8815fe7
+      - card_c563784c6e7b
+      - card_91b091bd9544
+      - card_29227548c433
+      - card_f3c9d03499e2
+      - card_d33aa98aa0ca
+      - card_98c8056ed906
+      - card_352e9937d62d
+      - card_18db19200fa0
+      - card_d293c6fdc79f
+      - card_a7e9cf1599f1
+      - card_34ce07ba31a6
+      - card_caf55e196d7a
+      - card_83ae9a5f12a7
+  - id: q13
+    author: member1
+    kind: One source, at least 1 Product Hunt
+    query: "AI tool to take notes during meetings."
+    filters: {source: [producthunt]}
+    relevant:
+      - card_23f933f48212
+      - card_e2677efaf41c
+      - card_51ae57c15e1a
+      - card_aed6e3fbe21f
+  - id: q14
+    author: member1
+    kind: One source, at least 1 Product Hunt
+    query: "SQL Database Management System."
+    filters: {source: [producthunt]}
+    relevant:
+      - card_702af2d17e0b
+      - card_d054792727f4
+      - card_47c56e8de8b8
+      - card_ba97cd5c7fce
+  - id: q15
+    author: member1
+    kind: One source, at least 1 Product Hunt
+    query: "Fitness Tracker App."
+    filters: {source: [producthunt]}
+    relevant:
+      - card_bbf81fabb2dc
+      - card_c27656884951
+      - card_e1ae984d253f
+      - card_f83758b33c9b
+      - card_4b84f905bc7a
+      - card_ab3a6e58be42
+      - card_be8fbf61ddcd
+      - card_b80bec96ddff
+      - card_548734867d60
+      - card_e50afb316eae
+      - card_9685401b62a1
+      - card_32e23fda895e
+      - card_174bac1ffbc2
+      - card_ac7400d9c5e0
+      - card_c6652d9411ba
+      - card_d80f8de54342
+      - card_08231bdf0309
+      - card_8e551bcaf21d
+  - id: q16
+    author: member2
+    kind: Recent only (trends)
+    query: "AI source code analyzer."
+    filters: {date_from: '2025-06-01'}
+    relevant:
+      - card_c9baa337d843
+      - card_cae072cf5ab5
+      - card_8b2c861351be
+      - card_344ec5b0eb2b
+      - card_5e04662d854a
+      - card_e4c3b7250f96
+      - card_194078ebc475
+      - card_cb01f999e016
+      - card_25bebece8f66
+      - card_573ee1de8d2b
+      - card_c252c5fc2bb0
+      - card_2f91c6da671a
+      - card_faab3a237248
+      - card_6c1f2c741d2a
+      - card_d6c6043fb971
+      - card_091e9b08000d
+      - card_7c4662e1d6bf
+      - card_1b04d1d2b856
+      - card_aa3c22203c6b
+      - card_825478d7a70b
+  - id: q17
+    author: member2
+    kind: Recent only (trends)
+    query: "AI software to manage research sources."
+    filters: {date_from: '2025-06-01'}
+    relevant:
+      - card_105e33a5f3d6
+      - card_02aaf2967f71
+      - card_42e4df1939f8
+      - card_19b909d4c9f3
+      - card_acb0f93acd5c
+      - card_f7c633f6d674
+      - card_f2380b59b8ab
+      - card_969308ff3d80
+  - id: q18
+    author: member1
+    kind: Different words from the cards
+    query: "An app to generate videos with AI."
+    filters: {}
+    relevant:
+      - card_3f474b7e0326
+      - card_284e3c7f4b0a
+      - card_5b1728c4b50e
+      - card_f2c77b6e083c
+      - card_9de90669b7d8
+      - card_49913da4feb3
+      - card_8898dc1fb352
+      - card_21d72ffec7fc
+      - card_3e166f225ab0
+      - card_3807454ed91c
+      - card_e459ac21ed80
+      - card_53d590241935
+      - card_7389aaf12b30
+      - card_55f1078bf119
+      - card_8a8dd8ec2708
+      - card_7d0a0437054a
+      - card_93201979fbd0
+      - card_57211668ac07
+      - card_57bdf82e1557
+      - card_5b894f4cca66
+      - card_4857e49b300c
+      - card_17c5877ffc4a
+      - card_c1119a0b2c25
+      - card_19d98a93b3ac
+      - card_6d94d64dcdca
+      - card_45508e0f9e16
+      - card_b862aa9eab0d
+      - card_a0fb0efff543
+      - card_0cf5dd7bff41
+      - card_a0aba2c8c39e
+      - card_c74c90ce6b18
+      - card_cc57388a28e3
+      - card_70222f0bdd8e
+      - card_0514324d97ad
+  - id: q19
+    author: member1
+    kind: Different words from the cards
+    query: "A software to track and improve productivity."
+    filters: {}
+    relevant:
+      - card_beeddea5ee99
+      - card_e73c0235a3f1
+      - card_91925b0feea5
+      - card_b8ba72ac630b
+      - card_4582a1a85088
+      - card_1dae7944a71e
+      - card_1ad1ecbd4824
+      - card_41f1b02bb686
+      - card_82a7152c217d
+      - card_5c59983a5201
+      - card_5aebe76202d5
+      - card_5e7c787e2825
+      - card_b1f46892fd8c
+      - card_4788ab2751a6
+      - card_d5880f4a96ca
+      - card_d3c2cc38dec7
+      - card_2f17d9db9bc9
+      - card_77c9a07c43fb
+      - card_f91598a633c7
+      - card_fd879fbee021
+      - card_f6bc649da5b6
+      - card_65e4d0140e61
+      - card_8ec7f4ddeb56
+      - card_948153549780
+      - card_7009860ac91f
+      - card_4112db85a3e9
+      - card_537175e828ee
+      - card_cf9d2474dbde
+      - card_899531a059af
+  - id: q20
+    author: member2
+    kind: Different words from the cards
+    query: "learn programming by playing."
+    filters: {}
+    relevant:
+      - card_6d3e61c6d854
+      - card_ae43d2ba79f4
+      - card_a9615d118152
+      - card_ff7cfe3e511a
