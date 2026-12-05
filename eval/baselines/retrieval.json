@@ -1,0 +1,7 @@
+{
+  "variant": "hybrid_rerank",
+  "recall@5": 0.3834,
+  "recall@10": 0.4989,
+  "mrr@10": 0.8592,
+  "ndcg@10": 0.6958
+}
