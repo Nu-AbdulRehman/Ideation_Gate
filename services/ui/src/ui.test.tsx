@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Profile } from "./api";
 import { LiveRunPanel } from "./components/LiveRunPanel";
 import { Auth } from "./pages/Auth";
-import { CompareTable } from "./pages/History";
+import { CompareTable, verdictLabel } from "./pages/History";
 import { ProfileForm, validateProfile } from "./pages/Profile";
 
 const PROFILE: Profile = {
@@ -114,5 +114,13 @@ describe("CompareTable", () => {
     expect(screen.getByText("3.5 (conf 0.70)")).toBeInTheDocument();
     expect(screen.getByText("abstained")).toBeInTheDocument();
     expect(screen.getAllByText("—").length).toBe(9);
+  });
+});
+
+describe("verdictLabel", () => {
+  it("leaves out stability when a gate decided (null), never prints null", () => {
+    expect(verdictLabel({ verdict: "NO-GO", verdict_version: 2, stability: null })).toBe("NO-GO (v2)");
+    expect(verdictLabel({ verdict: "GO", verdict_version: 1, stability: "STABLE" })).toBe("GO (v1, STABLE)");
+    expect(verdictLabel({ verdict: null, verdict_version: null, stability: null })).toBe("—");
   });
 });

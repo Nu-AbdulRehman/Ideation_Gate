@@ -1,0 +1,11 @@
+# Effort model for the feasibility gate and score (D§5.1-5.2, design 01 §3). A scorer lists a
+# plan's components with a size; code turns that into hours, never the model. Used by the M9
+# Feasibility scorer, the M10t dataset builder and the rubric checker, so all three agree.
+# Changing a number here changes verdicts: bump engine/weights versions and re-evaluate.
+sizes:            # hours per component
+  S: 8
+  M: 20
+  L: 45
+  XL: 90
+overhead: 1.3     # integration overhead on the sum
+max_components: 12

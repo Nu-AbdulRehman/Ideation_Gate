@@ -13,3 +13,7 @@ huggingface_hub==2.5.0
 gguf==0.19.0
 sentencepiece==0.2.3
 numpy==2.5.5
+# dataset and labelling (build_dataset.py, label_with_ollama.py)
+psycopg[binary]==3.3.9
+httpx==0.29.0
+PyYAML==6.0.4

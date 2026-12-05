@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Type-check and test every Python project (libs, services/*, jobs/*) in its own venv,
+# Type-check and test every Python project (libs, services/*, jobs/*, rubrics) in its own venv,
 # with its own runtime pins (G§8.1). Used by the `unit` CI job and locally.
 # Usage: scripts/ci_python.sh [project-dir ...]   (default: all projects)
 set -euo pipefail
@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 
 projects=("$@")
 if [ ${#projects[@]} -eq 0 ]; then
-  for d in libs services/* jobs/*; do
+  for d in libs services/* jobs/* rubrics; do
     [ -f "$d/pyproject.toml" ] && projects+=("$d")
   done
 fi

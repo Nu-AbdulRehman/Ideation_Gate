@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
+RUBRICS = Path(__file__).resolve().parents[2] / "rubrics"
 DIMENSIONS = ("demand_pain", "competition", "differentiation", "feasibility", "risk", "learning")
 
 
@@ -31,6 +33,17 @@ def system_prompt(dimension: str, rubric_version: str, anchors: str = "") -> str
         "Cite only evidence ids shown below. If no evidence supports a score, abstain."
     )
     return f"{head}\n\n{anchors}" if anchors else head
+
+
+def rubric_text(rubric: dict[str, Any]) -> str:
+    """The anchors block that goes after the system prompt head: same text in training,
+    labelling and serving. Worked examples are left out to keep the prompt short."""
+    lines = [f"Direction: {rubric['direction']}", "Anchors:"]
+    lines += [f"{lvl}: {rubric['anchors'][lvl]}" for lvl in sorted(rubric["anchors"], reverse=True)]
+    if rubric.get("guidance"):
+        lines.append("Guidance:")
+        lines += [f"- {g}" for g in rubric["guidance"]]
+    return "\n".join(lines)
 
 
 def one_line(text: str) -> str:
@@ -88,14 +101,26 @@ def build_messages(ex: dict[str, Any], anchors: str = "") -> list[dict[str, str]
     return msgs
 
 
+def anchors_for(rubric_version: str, folder: Path = RUBRICS) -> str:
+    """Anchors text for `<dimension>@v<N>` from rubrics/, or "" when no such file exists
+    (the smoke@v0 rows predate the rubrics)."""
+    path = folder / f"{rubric_version}.yaml"
+    if not path.is_file():
+        return ""
+    import yaml
+
+    return rubric_text(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
 def to_chat_row(ex: dict[str, Any]) -> dict[str, Any]:
-    """One raw labelled example -> one training row. `label_source` and `checked_by` ride along
-    so train.py can refuse hand-checked (test-set) rows (CLAUDE.md §1.13)."""
+    """One raw labelled example -> one training row, with its rubric's anchors. `label_source`
+    and `checked_by` ride along so train.py can refuse hand-checked (test-set) rows
+    (CLAUDE.md §1.13)."""
     return {
         "idea_id": ex["idea_id"],
         "label_source": ex.get("label_source"),
         "checked_by": ex.get("checked_by"),
-        "messages": build_messages(ex),
+        "messages": build_messages(ex, anchors=anchors_for(ex["rubric_version"])),
     }
 
 

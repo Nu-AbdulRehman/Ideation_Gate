@@ -12,11 +12,15 @@ cites evidence ids, otherwise the scorer abstains.
 |---|---|---|---|
 | Demand & Pain | `demand_pain` | n_sources, n_platforms, complaint_count, trend_growth (M7) | – |
 | Competition & Differentiation | `competition`, `differentiation` | n_competitors (M6 `/similar` ≥ 0.75), max_similarity, nearest_product, niche saturation | `duplicate_candidate {card_id, name, similarity, same_customer}` |
-| Feasibility for this student | `feasibility`, `learning` | effort_hours (Σ component sizes), available_hours, skill_overlap, compute_need vs profile.compute | `components[]`, `skills_to_learn[]` |
+| Feasibility for this student | `feasibility`, `learning` | effort_hours (Σ component sizes, from `components[]`), available_hours, hours_margin = 1 − effort/available, skills_needed, skill_overlap, profile.compute | `components[{name,size}]`, `skills_to_learn[]` |
 | Risk | `risk` | regulated-domain keyword hits, platform dependency count | `risk_flags[{flag, evidence_ids, note}]` (taxonomy: legal, privacy, safety, platform_tos, regulated_domain) |
 
-Effort table (config): S = 8 h, M = 20 h, L = 45 h, XL = 90 h; × 1.3 integration overhead.
-available_hours = hours_per_week × weeks_available × team_size.
+Effort table: `config/effort.yaml` (S = 8 h, M = 20 h, L = 45 h, XL = 90 h; × 1.3 integration
+overhead). available_hours = hours_per_week × weeks_available × team_size.
+Feasibility has two steps (decision 0008): a model lists the plan's `components` with a size
+(`prompts/components@v1.yaml`), then code computes effort_hours and hours_margin, which the
+scoring model receives as FEATURES. The model never estimates hours; the same effort_hours
+feeds the M11 gate.
 
 ## 3. Flow per scorer (`POST /score/{scorer}`)
 1. Pull scorer-specific evidence (M6 search with scorer query templates, k = 8).

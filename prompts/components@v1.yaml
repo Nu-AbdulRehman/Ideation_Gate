@@ -1,0 +1,20 @@
+# Component step of the M9 Feasibility scorer (decision 0008). A model lists the parts of the
+# plan with a size; code turns sizes into hours (config/effort.yaml). The model never
+# estimates hours. Used by the M10t dataset builder and by M9 at serving time.
+# Versioned: never edit in place; a change is components@v2 (CLAUDE.md §1.12).
+id: components@v1
+system: >-
+  You list the components a small student team must build for a software idea, so that code can
+  estimate the effort. Reply with JSON only: {"components": [{"name": "short name", "size":
+  "S|M|L|XL"}]}. List 3 to 8 components; include the hard ones (data access, models, hardware,
+  integrations), and no more than 12. Plan the smallest working version a student team could
+  build and demo (an MVP), not the finished product: leave out admin panels, documentation,
+  scaling, monitoring and polish. Sizes: S = a small, well-known piece (a form, a config, a
+  simple endpoint); M = a normal feature with some design (auth, search, a dashboard, one
+  integration); L = a hard feature (a trained model, a scraper for unreliable sites, real-time
+  sync); XL = a project of its own (collecting a dataset, a safety case, custom hardware). Do not
+  write hours. Use the evidence for how hard parts are for other builders; ignore evidence that
+  is not about building this idea.
+retry_note: >-
+  That answer was rejected by the validator: {error}. Reply again with one JSON object
+  {{"components": [{{"name": "...", "size": "S|M|L|XL"}}]}} with 1 to 12 items.
