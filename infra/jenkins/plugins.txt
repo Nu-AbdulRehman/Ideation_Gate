@@ -1,0 +1,8 @@
+configuration-as-code
+workflow-aggregator
+git
+credentials-binding
+plain-credentials
+job-dsl
+timestamper
+ws-cleanup
