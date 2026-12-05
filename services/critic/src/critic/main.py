@@ -87,7 +87,9 @@ def create_app(settings: Settings | None = None,
     @app.post("/input-rail")
     async def input_rail(body: RailBody) -> dict[str, Any]:
         r = rail.check(body.text, body.field)
-        out: dict[str, Any] = {"allow": r.allow, "redacted_text": r.redacted_text}
+        # `decision` is what the gateway reads (M1 design §4); `allow` is the M12 design's field.
+        out: dict[str, Any] = {"decision": "allow" if r.allow else "block", "allow": r.allow,
+                               "redacted_text": r.redacted_text}
         if r.reason:
             out["reason"] = r.reason
         return out
