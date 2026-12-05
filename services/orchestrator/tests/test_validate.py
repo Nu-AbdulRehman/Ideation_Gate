@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+import asyncio
+
+from conftest import PROFILE, START, E, finish
+
+
+async def start(api, **kw):
+    r = await api.post("/runs", json={**START, **kw})
+    assert r.status_code == 202, r.text
+    return r
+
+
+async def wait_for(store, event, runs=1):
+    for _ in range(200):
+        if len(store.names(event)) >= runs:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"no {event} event; saw {[e for _, e, _ in store.events]}")
+
+
+async def test_happy_path_runs_every_state_in_order_and_saves_the_card(api, net, store):
+    await start(api)
+    await finish(api)
+    run = store.runs["run_1"]
+    assert run["state"] == "DONE" and run["pending_question"] is None
+    states = [s for s, st in store.steps if st == "running"]
+    assert states == ["INTAKE", "EVIDENCE", "SCORING", "FEATURES", "VERDICT", "CARD"]
+    assert all(st in ("running", "ok") for _, st in store.steps)
+    # the verdict engine got six scores and features computed in code
+    vin = next(b for h, p, b in net.calls if h == "verdict")
+    assert [s["dimension"] for s in vin["scores"]] == [
+        "demand_pain", "competition", "differentiation", "feasibility", "risk", "learning"]
+    f = vin["features"]
+    assert (f["n_sources"], f["n_platforms"]) == (2, 2)
+    assert f["effort_hours"] == 84.5 and f["available_hours"] == 200.0
+    assert f["duplicate_candidate"]["product_name"] == "LabBook"
+    assert f["risk_flags"][0]["evidence_ids"] == [E[0]]  # the invented id was dropped
+    assert vin["profile"] == {k: PROFILE[k] for k in
+                              ("hours_per_week", "weeks_available", "team_size", "goal")}
+    assert vin["rubrics_version"] == "r1" and vin["idea_id"] == "idea_1"
+    # persisted: verdict rows, version context, run result, events
+    assert store.verdicts[0][0:2] == ("idea_1", 1)
+    assert "verdict_input" in store.struct[("idea_1", 1)]
+    assert run["result"]["verdict"]["verdict"] == "GO"
+    assert [e["quote"] for e in run["result"]["evidence"]] == ["a quote"]
+    assert [e for _, e, _ in store.events][-1] == "done"
+    assert run["spent"]["steps"] == 6 and run["spent"]["tokens"] == 15
+
+
+async def test_evidence_counts_come_from_the_kb_not_the_validators(api, net, store):
+    net.search_items = [net.search_items[0]]  # M9 will cite E[0], E[1]; kb knows only E[0]
+    await start(api)
+    await finish(api)
+    vin = next(b for h, p, b in net.calls if h == "verdict")
+    assert vin["features"]["n_sources"] == 1 and vin["features"]["n_platforms"] == 1
+
+
+async def test_missing_customer_pauses_in_wait_answer_and_resumes(api, net, store):
+    net.intake = {"problem": "booking is slow", "customer": ""}
+    await start(api)
+    await wait_for(store, "question")
+    q = store.names("question")[0]
+    assert q["field"] == "customer" and store.runs["run_1"]["state"] == "WAIT_ANSWER"
+    assert store.runs["run_1"]["pending_question"]["id"] == q["id"]
+    bad = await api.post("/runs/run_1/answer", json={"question_id": "nope", "answer": "x"})
+    assert bad.status_code == 409
+    ok = await api.post("/runs/run_1/answer", json={"question_id": q["id"],
+                                                    "answer": "  university\nlab staff "})
+    assert ok.status_code == 202
+    await finish(api)
+    assert store.runs["run_1"]["state"] == "DONE"
+    body = next(b for h, p, b in net.calls if h == "validators")
+    assert body["customer"] == "university lab staff"
+    again = await api.post("/runs/run_1/answer", json={"question_id": q["id"], "answer": "x"})
+    assert again.status_code == 409  # already answered: not waiting any more
+
+
+async def test_at_most_two_questions_and_only_for_missing_fields(api, net, store):
+    net.intake = {"problem": "", "customer": ""}
+    await start(api)
+    await wait_for(store, "question")
+    await api.post("/runs/run_1/answer",
+                   json={"question_id": store.names("question")[0]["id"], "answer": "students"})
+    await wait_for(store, "question", 2)
+    await api.post("/runs/run_1/answer",
+                   json={"question_id": store.names("question")[1]["id"], "answer": "slow booking"})
+    await finish(api)
+    assert len(store.names("question")) == 2
+    body = next(b for h, p, b in net.calls if h == "validators")
+    assert body["idea"]["summary"] == "slow booking" and body["customer"] == "students"
+
+
+async def test_complete_intake_asks_nothing(api, net, store):
+    await start(api)
+    await finish(api)
+    assert store.names("question") == []
+
+
+async def test_intake_model_down_asks_the_user_instead_of_guessing(api, net, store):
+    net.down.add("tools")
+    await start(api)
+    await wait_for(store, "question")
+    assert store.names("question")[0]["field"] == "customer"
+    for n in (0, 1):
+        await wait_for(store, "question", n + 1)
+        await api.post("/runs/run_1/answer",
+                       json={"question_id": store.names("question")[n]["id"], "answer": "x"})
+    await finish(api)
+    assert store.runs["run_1"]["state"] == "DONE"
+
+
+async def test_thin_evidence_asks_m12_then_scouts_when_ok(api, net, store):
+    net.search_items = [net.search_items[0]]
+    await start(api)
+    await finish(api)
+    hosts = [(h, p) for h, p, _ in net.calls]
+    assert ("critic", "/budget-gate") in hosts and ("scouts", "/scout") in hosts
+    assert store.runs["run_1"]["spent"]["pages"] == 6
+
+
+async def test_over_budget_deep_search_waits_for_approval_and_obeys_decline(api, net, store):
+    net.search_items = [net.search_items[0]]
+    net.gate = {"decision": "needs_approval", "remaining": {"pages": 40}, "reason": "big"}
+    await start(api)
+    await wait_for(store, "approval")
+    a = store.names("approval")[0]
+    assert a["action"] == "deep_search" and store.runs["run_1"]["state"] == "WAIT_APPROVAL"
+    r = await api.post("/runs/run_1/approve", json={"approval_id": a["id"], "decision": "decline"})
+    assert r.status_code == 202
+    await finish(api)
+    assert ("scouts", "/scout") not in [(h, p) for h, p, _ in net.calls]
+    assert store.runs["run_1"]["state"] == "DONE"
+
+
+async def test_approval_runs_the_scout(api, net, store):
+    net.search_items = [net.search_items[0]]
+    net.gate = {"decision": "needs_approval", "remaining": {}, "reason": "big"}
+    await start(api)
+    await wait_for(store, "approval")
+    await api.post("/runs/run_1/approve",
+                   json={"approval_id": store.names("approval")[0]["id"], "decision": "approve"})
+    await finish(api)
+    assert ("scouts", "/scout") in [(h, p) for h, p, _ in net.calls]
+
+
+async def test_a_scorer_that_is_down_abstains_and_the_run_still_finishes(api, net, store):
+    net.down.add("validators")
+    await start(api)
+    await finish(api)
+    vin = next(b for h, p, b in net.calls if h == "verdict")
+    assert all(s["score"] is None and s["model"] == "none" for s in vin["scores"])
+    assert store.runs["run_1"]["state"] == "DONE"
+
+
+async def test_verdict_engine_down_fails_the_run_with_a_readable_message(api, net, store):
+    net.down.add("verdict")
+    await start(api)
+    await finish(api)
+    run = store.runs["run_1"]
+    assert run["state"] == "FAILED"
+    assert run["result"]["dependency"] == "verdict" and "Traceback" not in str(run["result"])
+    assert [e for _, e, _ in store.events][-1] == "error"
+    assert store.verdicts == []
+
+
+async def test_step_budget_stops_the_run(api, net, store):
+    api.runner.budgets["per_run"]["max_steps"] = 2
+    await start(api)
+    await finish(api)
+    assert store.runs["run_1"]["state"] == "STOPPED_BUDGET"
+    assert "CARD" not in [s for s, _ in store.steps] and store.verdicts == []
+    assert "step budget" in store.runs["run_1"]["result"]["error"]
+
+
+async def test_starting_the_same_run_twice_runs_it_once(api, net, store):
+    net.intake = {"problem": "", "customer": ""}  # keeps it paused so the second POST races it
+    await start(api)
+    await wait_for(store, "question")
+    await start(api)
+    assert len(api.runner.tasks) == 1 and len(store.names("question")) == 1
+
+
+async def test_unknown_run_and_wrong_state_are_refused(api, net, store):
+    assert (await api.post("/runs", json={**START, "run_id": "nope"})).status_code == 404
+    r = await api.post("/runs/run_1/approve", json={"approval_id": "a", "decision": "approve"})
+    assert r.status_code == 409
+    assert (await api.post("/runs", json={**START, "kind": "discover"})).status_code == 501
+    assert (await api.get("/runs/run_1")).json()["state"] == "PENDING"
