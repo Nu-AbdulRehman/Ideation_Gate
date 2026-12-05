@@ -22,3 +22,20 @@ button.link { background: none; border: none; color: #2d5bc4; padding: 0; }
 .timeline .type { color: #5b6475; font-size: 12px; text-transform: uppercase; }
 table { border-collapse: collapse; }
 td, th { border: 1px solid #dde1e8; padding: 4px 10px; text-align: left; }
+textarea { padding: 6px 8px; font: inherit; }
+.muted { color: #5b6475; font-size: 13px; }
+.chip.big { font-size: 16px; padding: 4px 14px; font-weight: 600; }
+.chip.INSUFFICIENT_EVIDENCE { background: #e0e3ea; }
+.chip.STABLE { background: #d8f0dd; }
+.chip.BORDERLINE { background: #fff1c7; }
+.chip.gate-pass { background: #d8f0dd; }
+.chip.gate-fail { background: #f8d7d4; }
+.chip.risk { background: #f8d7d4; margin-right: 6px; }
+.callout { background: #fff8e1; border-left: 4px solid #e0a800; padding: 8px 12px; }
+.gates { flex-wrap: wrap; }
+.dims td { vertical-align: top; }
+.dims tr.abstained td { color: #5b6475; }
+.quotes { font-size: 13px; margin: 4px 0; padding-left: 18px; }
+.modal { position: fixed; inset: 0; background: rgba(20, 24, 33, 0.5); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.modal .panel { max-width: 460px; margin: 0; }
+.whatif button { margin-left: 8px; }
