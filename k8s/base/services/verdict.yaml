@@ -1,0 +1,45 @@
+# M11 Verdict Engine: POST /verdict, /whatif, /challenge-apply. Plain code, no model and no
+# network beyond answering (CLAUDE.md §1.3). Rules come from the `verdict-config` ConfigMap
+# (config/verdict.yaml), never from code or a prompt.
+apiVersion: v1
+kind: Service
+metadata: { name: verdict, labels: { app: verdict } }
+spec:
+  selector: { app: verdict }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: verdict, labels: { app: verdict } }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: verdict } }
+  template:
+    metadata: { labels: { app: verdict } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      containers:
+        - name: verdict
+          image: ideagate/verdict:unset
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          env:
+            - { name: VERDICT_CONFIG_PATH, value: /etc/verdict/verdict.yaml }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/verdict, readOnly: true }
+          startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5, failureThreshold: 24 }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
+          # Measured 2026-12-05 (docs/report/resources.md, measurement 3): idle 3m / 42Mi;
+          # 1,500 /verdict calls at 8 in parallel peaked at 370m CPU, memory flat at 45Mi.
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: config, configMap: { name: verdict-config } }

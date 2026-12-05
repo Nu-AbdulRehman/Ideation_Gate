@@ -257,39 +257,15 @@ services/<module>/src/
   `T_no`, floor, confidence cut-off, challenge penalties, budgets, debate rounds, rate
   limits, rubric versions, model names, service addresses) come from ConfigMaps. They
   are never constants in code.
-- **Verdict Engine order is fixed (D§5.2–5.3, Figure 4).** Gates first, in this order:
-  evidence (≥3 sources, ≥2 platforms, else INSUFFICIENT EVIDENCE) → feasibility (effort
-  fits hours, else NO-GO with the hours gap) → risk (no legal/safety blocker, else NO-GO
-  naming it) → duplicate (no same-user clone unless Differentiation ≥ 3, else NO-GO
-  naming the product). Then weighted score = Σ(weight × score) / 5, weights summing to
-  100, giving 0–100. Then confidence = 0.7 × mean dimension confidence + 0.3 ×
-  min(1, sources / 5); below 0.5 → INSUFFICIENT EVIDENCE. Then GO if score ≥ `T_go` and
-  no score below the floor on the first five dimensions; otherwise PIVOT (naming the
-  weakest dimension) if score ≥ `T_no` (this includes a score ≥ `T_go` with a floor
-  breach); otherwise NO-GO (Figure 4). Then sensitivity:
-  each weight ±20 % (difference shared among the others in proportion) and the least
-  confident score ±1; any flip → BORDERLINE with what flips it. Then what would make
-  this GO: the smallest change that changes the verdict. Starting values `T_go 70`,
-  `T_no 50`, floor `1.5`, and the goal presets in D§5.3, all from the ConfigMap.
-- **Challenge (D§5.3).** Each objection the critic accepts as evidence-backed lowers the
-  matching score by 0.5 (at most 1.0 per dimension) and its confidence by 0.1.
-  Unsupported objections are discarded. This adjustment is code, not a model decision.
-- **Workflows are state machines (D§3.1, D§3.2).** Discover: request → niches → ideator →
-  gap analyst → skeptic → critic (steps 3–6 loop, at most 3 rounds) → validate → result.
-  Validate: intake (clarify only if the answer changes the result, U5) → evidence →
-  4 scorers in parallel → features → verdict → challenge → stability → card. Each
-  transition is traced, and a re-run re-runs only what changed (D§4 M3).
+- **Verdict Engine order is fixed (D§5.2–5.3, Figure 4)**, and the challenge adjustment is
+  code, not a model decision. Full order and numbers in `services/verdict/CLAUDE.md`.
+- **Workflows are state machines (D§3.1, D§3.2):** spec in `services/orchestrator/CLAUDE.md`.
 
 ## 4. Testing and evaluation discipline
 
 - Fast loop: `ruff check .`, `mypy services`, and the affected `pytest` suites before
   every commit (G§8.1).
-- **M11 unit tests (D§4 M11):** every gate (pass and fail), every threshold edge
-  (exactly `T_go`, exactly `T_no`, exactly the floor, confidence exactly 0.5), each
-  sensitivity case, and what-if. The D§5.4 worked example is a test: 70.5 → GO; lowering
-  Feasibility weight 25 → 20 gives ≈ 69.9 → BORDERLINE; raising Competition 2.0 → 3.0
-  gives 73.5 and ≈ 73.1 under the same change → stable GO. Determinism: the same input
-  twice gives byte-identical output.
+- **M11 unit tests (D§4 M11):** required cases in `services/verdict/CLAUDE.md`.
 - **Behaviour tests with recorded model responses (G§7)**, never skipped: invalid JSON
   from a scorer (retry once, then fallback, logged); a tool timeout; an empty source; a
   poisoned page (not obeyed, counted as a blocked injection). Also: a scorer with no
@@ -301,14 +277,8 @@ services/<module>/src/
 - **UI component tests (D§4 M1).**
 - **Ingestion:** repeatable without duplicates (running it twice adds nothing), and
   every chunk keeps its card id (D§4 M6i).
-- **Fine-tuning evaluation (G§6.3):** base vs fine-tuned vs hosted on the hand-checked
-  test set, one table: mean absolute error and share within 1 point of human scores,
-  valid-JSON rate, share of real evidence ids, latency and cost per score, plus one case
-  where fine-tuning did not help and why.
-- **Verdict tuning (G§10):** a labelled set of ideas with profiles and human verdicts
-  (clear GOs, clear NO-GOs, borderline, thin-evidence), labelled independently by both
-  members where possible, with who labelled what recorded. Before and after confusion
-  matrices go in the report. Final values go in the ConfigMap.
+- **Fine-tuning evaluation (G§6.3):** rules in `services/scorer/CLAUDE.md`.
+- **Verdict tuning (G§10):** rules in `services/verdict/CLAUDE.md`.
 - **Evaluation harness (G§7)** runs as a Kubernetes Job and nightly from Jenkins, and
   checks behaviour (tools used, evidence cited, budget kept, injection resisted) as well
   as verdict agreement.
@@ -330,9 +300,7 @@ services/<module>/src/
 - When something breaks, append it to `docs/failure-log.md` as it happens. The report's
   "known limits" and the "one case where fine-tuning did not help" can't be written
   well from memory.
-- Diagnose cluster problems in this order, always: `kubectl get pods -n idea-validator` →
-  `kubectl describe pod <name> -n idea-validator` (read Events) → `kubectl logs <pod>
-  -n idea-validator` (add `--previous` for a crashed container).
+- Cluster problems: follow the diagnosis order in `k8s/CLAUDE.md`.
 - If you're about to touch code your session didn't write, check for
   `docs/handover/HANDOVER-<branch>.md` first. It may say "do not touch."
 - Reference modules and sections in commits and branches, Conventional Commits with the
@@ -438,3 +406,10 @@ which files it touched, and the `M#` / `D§` / `G§` it delivers. Format:
 This is separate from the per-skill rows required by §6 rule 5. Both go in the same
 file, which is submitted as the AI-usage log (D§6 item 4). A task with no entry is an
 undisclosed AI contribution.
+
+**Where the entry goes (decision 0010).** A feature PR does not edit `docs/AI-USAGE.md` or
+`docs/failure-log.md`: every PR appending to the same file conflicts with every other, and
+fixing that dismisses approvals. Write the entries, word for word, under `## Log entries`
+in the PR description when the work happens. They reach the files through one log-only PR
+(at least daily, and before any release PR into `main`). Skill rows (§6 rule 5) and
+failure-log rows (§5) follow the same route.

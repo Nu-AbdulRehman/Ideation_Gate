@@ -1,0 +1,17 @@
+# Demo laptop (11 GB RAM, WSL2 capped at 7 GB; design §2.2): one replica of everything,
+# CronJobs suspended (data comes from the snapshot), HPA kept but capped at 2.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: idea-validator
+resources: [../../base, ollama.yaml]
+patches:
+  - target: { kind: CronJob }
+    patch: |-
+      - op: add
+        path: /spec/suspend
+        value: true
+  - target: { kind: HorizontalPodAutoscaler, name: gateway }
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2

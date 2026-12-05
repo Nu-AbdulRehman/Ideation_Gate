@@ -1,0 +1,95 @@
+{
+ "hits": [
+  {
+   "_tags": [
+    "story",
+    "author_redleathercouch",
+    "story_50633601",
+    "ask_hn"
+   ],
+   "author": "redacted",
+   "children": [
+    50713932,
+    50634041,
+    50638455,
+    50705696,
+    50637441,
+    50711063,
+    50655157,
+    50644680,
+    50635314,
+    50636026,
+    50642215,
+    50641007,
+    50673115,
+    50647286,
+    50634023,
+    50640346,
+    50638507,
+    50638761,
+    50644211,
+    50636853,
+    50639987,
+    50661403,
+    50640185,
+    50638607,
+    50633843
+   ],
+   "created_at": "2026-11-24T19:51:01Z",
+   "created_at_i": 1795549861,
+   "num_comments": 31,
+   "objectID": "50633601",
+   "points": 41,
+   "story_id": 50633601,
+   "story_text": "I am in the industry for 15+ years, studied CS, and actually, never really &quot;liked&quot; programming. It was a means to an end. I have written about programming (and published books), so don&#x27;t get me wrong: I like the craft and I miss the sense of accomplishment after hours and days of struggling and fixing a problem with 2 lines of code.<p>What I see in my personal spending and habits: I get free tokens from my company, and I spent between 3k-5k a month at the start of the year. Models got cheaper, but also: The usefullness ran its course a little bit for me.<p>I still don&#x27;t write code by hand, but when doing research, finding solutions, even some decisions (using Opus 5.5 and Astra 6.2 for example) are more and more questionable. I handed large research tasks to models, but even small questions like: &quot;What do you think about these PR comments pointing out issues&quot; (I need to be vague, working for a larger company), it didn&#x27;t find even basic facts I found via Google and reading the docs for 2mins.<p>I usually did higher level thinking, researched with the model, and then went to the implementation phase. But lately, I am not happy with both the research results (I continuesly have to narrow it down, go back, refine... I spend a day or 2 days refining, which in the end, I can do by myself now and actually feel a sense of accomplishment). Even the implementation isn&#x27;t all that great.<p>Maybe my bar for acceptable work is higher now, since these tools are not &quot;magic&quot; anymore. I think I gave them more leeway in the beginning because they wowed me. But now... not so much anymore. I even dread opening up Claude Code or Codex and I&#x27;d rather read and write code myself, and just give them smaller tasks, or once I nailed it down, I let a large chunk of code write by a model (because it &quot;types&quot; faster...).<p>Am I alone? I read a lot of think pieces, I have agents working on my private dedicated server to maintain my machine and set up my self-hosting services. But more and more, I&#x27;d rather.... do it myself again, be more precise, and use it as a workhorse instead of a thinking researcher.",
+   "title": "Ask HN: Am I the only one whose AI hype is cooling down a lot?",
+   "updated_at": "2026-12-01T19:09:46Z"
+  },
+  {
+   "_tags": [
+    "story",
+    "author_lantry",
+    "story_50633368",
+    "ask_hn"
+   ],
+   "author": "redacted",
+   "created_at": "2026-11-24T19:37:27Z",
+   "created_at_i": 1795549047,
+   "num_comments": 0,
+   "objectID": "50633368",
+   "points": 1,
+   "story_id": 50633368,
+   "title": "If coding is solved, why doesn't Claude Code have a GitLab integration?",
+   "updated_at": "2026-11-24T19:38:40Z"
+  },
+  {
+   "_tags": [
+    "story",
+    "author_vmuhammadsaid20",
+    "story_50633280",
+    "ask_hn"
+   ],
+   "author": "redacted",
+   "children": [
+    50633957,
+    50706067,
+    50650544,
+    50639434,
+    50640063,
+    50716879,
+    50637039,
+    50644260
+   ],
+   "created_at": "2026-11-24T19:32:14Z",
+   "created_at_i": 1795548734,
+   "num_comments": 8,
+   "objectID": "50633280",
+   "points": 13,
+   "story_id": 50633280,
+   "story_text": "A model that was very popular 2\u20133 years ago, but now I haven&#x27;t heard anything about it at all.",
+   "title": "Ask HN: What Happened to Midjourney?",
+   "updated_at": "2026-12-01T16:18:00Z"
+  }
+ ],
+ "hitsPerPage": 3
+}

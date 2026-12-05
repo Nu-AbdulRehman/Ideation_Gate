@@ -1,0 +1,58 @@
+# Requests and limits (G§9.1)
+
+Every request and limit in `k8s/base` comes from a measurement, not a guess
+(CLAUDE.md §1.16). Method: `scripts/measure_resources.sh 8 10` (8 × `kubectl top pods
+--containers`, 10 s apart) while a load loop ran 60 × (register a user, `/ready`, one
+`/search`). Rule: request ≈ measured peak; memory limit ≈ 2 × peak (OOM margin); CPU limit
+≈ 4 × peak (over-limit CPU is throttled, not killed). Floors: 25m CPU request, 128Mi memory
+limit for a Python service.
+
+## Measurement 1 — 2026-12-02, k3d v5.9 (k3s v1.35) on Member 1's laptop, demo overlay
+
+| pod/container | peak CPU (m) | peak memory (Mi) | set request | set limit | note |
+|---|---|---|---|---|---|
+| gateway | 156 | 129 | 150m / 128Mi | 600m / 256Mi | argon2 hashing on register dominates |
+| kb | 925 | 372 | (superseded, see measurement 2) | | kb was empty |
+| tools | 117 | 61 | 100m / 64Mi | 500m / 128Mi | |
+| scouts | 323 | 81 | 25m / 96Mi | 500m / 192Mi | CPU peak was the load generator's own `kubectl exec` in this pod, not the service |
+| agentops | 5 | 63 | 25m / 64Mi | 250m / 128Mi | idle: no traces yet |
+| postgres | 20 | 80 | (superseded, see measurement 2) | | empty databases |
+| redis | 13 | 13 | 25m / 32Mi (kept) | 250m / 128Mi (kept) | limit must exceed `--maxmemory 96mb` |
+
+Not yet measured (no image in the cluster at the time): `analyst`, `ui`, the `ingestion`
+CronJob (2.3 GiB peak seen with `docker stats` on a 500-item batch before the chunker fix,
+record 0006), and Member 2's services.
+
+## Measurement 2 — 2026-12-02, kb and postgres with the real kb loaded (10,487 cards)
+
+kb was **OOM-killed** at the 768 Mi limit on its first real search in k3d. Measured with
+`docker stats` (kb container on the compose kb, 15 then 12 varied searches back to back):
+
+| container | setting | peak CPU | peak memory | set request | set limit |
+|---|---|---|---|---|---|
+| kb | fastembed defaults | – | 1,671 MiB and growing | – | – |
+| kb | rerank batch 8, 600-char inputs, 2 ONNX threads (commit `perf(kb)`) | 2.33 cores | 658 MiB (flat) | 1 CPU / 640Mi | 2500m / 1280Mi |
+| postgres | 10,487 cards, 13,231 chunks, HNSW | 0.10 cores | 300 MiB | 100m / 320Mi | 1 / 768Mi |
+
+kb's CPU request is below its peak on purpose: a search is a 1.3 s burst and the pod is
+idle between them, so requesting 2.3 cores would reserve a third of the demo laptop for
+nothing. The limit sits just above the measured peak.
+
+## Measurement 3 — 2026-12-05, verdict (M11) in k3d
+
+The `verdict:1a5cbc4` image was deployed alone into the demo cluster. The load was the
+D§5.4 worked example (GO, BORDERLINE, 70.5): 1,500 `POST /verdict` calls at 8 in parallel
+from the gateway pod. Each call runs the gates, the score, sensitivity (14 runs) and
+what-if (up to ~270 engine evaluations). Readings are from `kubectl top`.
+
+| container | idle | peak CPU | peak memory | latency | set request | set limit |
+|---|---|---|---|---|---|---|
+| verdict | 3m / 42Mi | 370m | 45Mi (flat) | p50 237 ms, p95 424 ms | 50m / 64Mi | 500m / 256Mi |
+
+Memory doesn't grow with load (pure computation, no cache). The CPU limit sits above the
+measured peak, so 8 concurrent verdicts aren't throttled.
+
+## To do before the report
+
+Re-run on the dev cluster with the snapshot loaded and a few real Validate runs, then update
+this table and the manifests in one commit.
