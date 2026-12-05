@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import build_dataset as bd
-import features as feats
 import label_with_ollama as lw
 import pytest
+from scoring import features as feats
 
 RUBRICS = lw.load_rubrics(lw.RUBRICS)
 PROMPT = lw.load_prompt(lw.LABELLER_PROMPT)
@@ -648,7 +648,7 @@ def test_features_match_the_rubric_features_list(dim: str) -> None:
 
 
 def test_effort_margin_and_available_hours() -> None:
-    import components as comp
+    from scoring import components as comp
 
     cfg = comp.load_effort()
     big = [{"name": "x", "size": "XL"}, {"name": "y", "size": "L"}]
@@ -675,7 +675,7 @@ def test_effort_margin_and_available_hours() -> None:
     ],
 )
 def test_component_check(raw: str, ok: bool) -> None:
-    import components as comp
+    from scoring import components as comp
 
     cfg = comp.load_effort()
     if ok:
@@ -687,7 +687,7 @@ def test_component_check(raw: str, ok: bool) -> None:
 
 
 def test_component_check_caps_the_list() -> None:
-    import components as comp
+    from scoring import components as comp
 
     cfg = comp.load_effort()
     many = json.dumps({"components": [{"name": f"c{i}", "size": "S"} for i in range(13)]})
@@ -696,7 +696,7 @@ def test_component_check_caps_the_list() -> None:
 
 
 def test_component_step_retries_once_with_the_error() -> None:
-    import components as comp
+    from scoring import components as comp
 
     cfg, prompt_doc = comp.load_effort(), comp.load_prompt()
     seen: list[list[dict[str, str]]] = []
@@ -743,7 +743,7 @@ def test_feasibility_rows_carry_the_plan_and_skip_cards_whose_step_fails() -> No
 def test_rubric_examples_agree_with_the_code_that_computes_features() -> None:
     # The feasibility examples teach the labeller numbers; recompute them with the real
     # functions so the rubric, the checker and features.py can't drift apart.
-    import components as comp
+    from scoring import components as comp
 
     cfg = comp.load_effort()
     for ex in RUBRICS["feasibility@v1"]["examples"]:
