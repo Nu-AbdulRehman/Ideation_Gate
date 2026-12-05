@@ -6,9 +6,9 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-from common.http import call
 
 from agents.llm import AgentFailed
+from common.http import call
 
 
 class KB:

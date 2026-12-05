@@ -64,7 +64,13 @@ class Runner:
 
     async def _drive(self, run_id: str, kind: str,
                      work: Callable[[Ctx], Awaitable[dict[str, Any]]]) -> None:
-        ctx = Ctx(run_id, kind)
+        await self.execute(Ctx(run_id, kind), work)
+        self.tasks.pop(run_id, None)
+
+    async def execute(self, ctx: Ctx, work: Callable[[Ctx], Awaitable[dict[str, Any]]]
+                      ) -> tuple[str, dict[str, Any]]:
+        """Run `work` to its end and record the end state; never raises. Child runs (Discover's
+        validations) call this directly and wait for it."""
         state, result = "FAILED", {"error": "internal error"}
         try:
             result = await work(ctx)
@@ -72,21 +78,21 @@ class Runner:
         except RunStopped as stop:
             state, result = stop.state, {"error": stop.message}
         except UpstreamError as exc:
-            log.warning("run %s: %s did not answer", run_id, exc.name)
+            log.warning("run %s: %s did not answer", ctx.run_id, exc.name)
             result = {"error": f"{exc.name} did not answer; try again", "dependency": exc.name}
         except Exception:
-            log.exception("run %s crashed", run_id)
+            log.exception("run %s crashed", ctx.run_id)
         try:
-            await self.store.update_run(run_id, state=state, result=result, spent=ctx.spent,
+            await self.store.update_run(ctx.run_id, state=state, result=result, spent=ctx.spent,
                                         pending_question=None, pending_approval=None)
             event = "done" if state == "DONE" else "error"
-            await self.store.emit(run_id, event, {"state": state, **(
+            await self.store.emit(ctx.run_id, event, {"state": state, **(
                 {"result": result} if state == "DONE" else {"message": result.get("error")})})
         except Exception:
-            log.exception("run %s: could not record the end state", run_id)
-        RUNS.labels(kind, state).inc()
-        self.tasks.pop(run_id, None)
-        self.waiters.pop(run_id, None)
+            log.exception("run %s: could not record the end state", ctx.run_id)
+        RUNS.labels(ctx.kind, state).inc()
+        self.waiters.pop(ctx.run_id, None)
+        return state, result
 
     # ---- steps ----
 

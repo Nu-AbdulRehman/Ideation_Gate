@@ -23,6 +23,7 @@ resources:
   - services/verdict.yaml
   - services/orchestrator.yaml
   - services/validators.yaml
+  - services/agents.yaml
   - jobs/cronjobs.yaml
   - netpol/egress.yaml
   - netpol/ingress.yaml

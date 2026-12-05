@@ -78,6 +78,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     up = Upstreams(http, {
         "validators": s.validators_url, "verdict": s.verdict_url, "critic": s.critic_url,
         "kb": s.kb_url, "tools": s.tools_url, "scouts": s.scouts_url, "agents": s.agents_url,
+        "analyst": s.analyst_url,
     }, s.timeouts, s.agent_model)
     budgets = load_yaml(s.budgets_config)
     trace = TraceClient(s.agentops_url)
@@ -126,7 +127,13 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
 
             runner.start(body.run_id, "validate", work)
         else:
-            raise HTTPException(501, "discover is not available yet")
+            disc = {"user_id": body.user_id, "niche": body.niche, "count": body.count,
+                    "profile": profile, "profile_version": body.profile_version}
+
+            async def work_d(ctx: Ctx) -> dict[str, Any]:
+                return await wf.discover(ctx, disc)
+
+            runner.start(body.run_id, "discover", work_d)
         return {"run_id": body.run_id}
 
     @app.get("/runs/{run_id}")

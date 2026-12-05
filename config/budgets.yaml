@@ -12,3 +12,9 @@ per_run:
 
 # A deep search (on-demand scout) whose estimate exceeds this asks the user first (U4).
 approval_over_pages: 20
+
+# Discover loop limits (M8 design §3, D§3.1). Starting values; changing one needs a note in
+# docs/decisions/.
+discover:
+  max_rounds: 3        # ideate -> gaps -> skeptic -> critic -> prune, at most this many times
+  max_validate: 3      # survivors validated and ranked, whatever the user asked for

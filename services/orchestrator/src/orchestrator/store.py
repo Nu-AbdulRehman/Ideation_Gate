@@ -31,6 +31,8 @@ class Store(Protocol):
                            verdict: dict[str, Any]) -> int: ...
     async def emit(self, run_id: str, event: str, data: dict[str, Any]) -> None: ...
     async def fail_in_flight(self, reason: str) -> list[str]: ...
+    async def create_generated(self, user_id: str, idea_id: str, run_id: str, title: str,
+                               text: str, profile_version: int | None) -> None: ...
 
 
 class PgStore:
@@ -141,6 +143,22 @@ class PgStore:
         await self.redis.xadd(key, {"event": event, "data": json.dumps(data, default=str)},
                               maxlen=STREAM_MAXLEN, approximate=True)
         await self.redis.expire(key, STREAM_TTL_S)
+
+    async def create_generated(self, user_id: str, idea_id: str, run_id: str, title: str,
+                               text: str, profile_version: int | None) -> None:
+        """A Discover survivor becomes an idea of the user's (source 'generated', version 1) with
+        its own Validate run row, so it shows up in History like any other (U3)."""
+        async with self.pool.connection() as conn, conn.transaction():
+            await conn.execute(
+                "INSERT INTO ideas (id, user_id, title, source) VALUES (%s, %s, %s, 'generated')",
+                (idea_id, user_id, title[:80]))
+            await conn.execute(
+                "INSERT INTO idea_versions (idea_id, version, text) VALUES (%s, 1, %s)",
+                (idea_id, text))
+            await conn.execute(
+                "INSERT INTO runs (id, user_id, kind, idea_id, version, state, profile_version) "
+                "VALUES (%s, %s, 'validate', %s, 1, 'PENDING', %s)",
+                (run_id, user_id, idea_id, profile_version))
 
     async def fail_in_flight(self, reason: str) -> list[str]:
         """After a restart no task is running: runs still moving are marked FAILED, honestly

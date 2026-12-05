@@ -8,7 +8,6 @@ from typing import Any
 
 import httpx
 import yaml
-from common.app import make_app
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -18,6 +17,7 @@ from agents import turns
 from agents.config import Settings, load_settings
 from agents.kb import KB
 from agents.llm import Agent, AgentFailed
+from common.app import make_app
 
 
 class Evidence(BaseModel):

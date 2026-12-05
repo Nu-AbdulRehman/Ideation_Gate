@@ -5,13 +5,14 @@ the turn fails (the caller gets a 502 naming the model route)."""
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
 import httpx
-from common.http import call
 from prometheus_client import Counter
 
+from common.http import call
 from contracts import LLMMessage, LLMRequest
 
 TURNS = Counter("agent_turns_total", "Agent turns", ["agent", "outcome"])
@@ -29,7 +30,7 @@ def one_line(text: Any) -> str:
 
 def evidence_block(e: dict[str, Any]) -> str:
     """Quotes are collapsed to one line and can't close the block early."""
-    quote = one_line(e["quote"]).replace("</evidence>", "")
+    quote = re.sub(r"</?\s*evidence[^>]*>", "", one_line(e["quote"]))
     return f'<evidence id="{one_line(e["id"])}" source="{one_line(e["source"])}">{quote}</evidence>'
 
 

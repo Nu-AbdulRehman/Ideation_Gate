@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from scoring import components as comp
+
 from agents.kb import KB
 from agents.llm import Agent, evidence_block, one_line
 from agents.rules import (
@@ -13,7 +15,6 @@ from agents.rules import (
     too_big,
     valid_ids,
 )
-from scoring import components as comp
 
 
 def profile_block(p: dict[str, Any]) -> str:
@@ -57,7 +58,8 @@ async def ideate(agent: Agent, kb: KB, effort: dict[str, Any], body: dict[str, A
             continue
         if too_big(idea["effort_hours"], available, slack):
             dropped.append({"title": idea["title"],
-                            "reason": f"needs {idea['effort_hours']:.0f} h, team has {available:.0f} h"})
+                            "reason": f"needs {idea['effort_hours']:.0f} h, "
+                                      f"team has {available:.0f} h"})
             continue
         near = await kb.similar_products(f"{idea['title']}. {idea['one_liner']}", 3)
         copy = next((p for p in near if float(p["cosine"]) >= dup_similarity
@@ -103,9 +105,10 @@ async def gaps(agent: Agent, kb: KB, body: dict[str, Any]) -> dict[str, Any]:
     return {"results": [{"idea_id": k, **v} for k, v in out.items()]}
 
 
-async def skeptic(agent: Agent, kb: KB, body: dict[str, Any], max_objections: int) -> dict[str, Any]:
+async def skeptic(agent: Agent, kb: KB, body: dict[str, Any],
+                  max_objections: int) -> dict[str, Any]:
     """Two shapes: `ideas` (Discover) or one `idea` + `dimension` (the U8 challenge)."""
-    if "ideas" in body:
+    if body.get("ideas"):
         results = []
         for idea in body["ideas"]:
             found = await _attack(agent, kb, idea, body.get("evidence") or [], None,

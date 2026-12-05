@@ -6,10 +6,9 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
-
 from agents.config import Settings
 from agents.main import create_app
+from fastapi.testclient import TestClient
 
 REPO = Path(__file__).resolve().parents[3]
 E1, E2, E3 = "card_aaaaaaaa#c0", "card_bbbbbbbb#c1", "card_cccccccc#c2"

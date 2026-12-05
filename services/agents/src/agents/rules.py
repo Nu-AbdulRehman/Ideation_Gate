@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from scoring import components as comp
@@ -32,19 +33,14 @@ def clean_idea(raw: Any, allowed: set[str], effort_cfg: dict[str, Any]) -> dict[
     if not ids:  # an idea that points at no real gap is dropped (D§4 M8)
         raise ValueError("no valid gap_evidence_ids")
     try:
-        parts = comp.check('{"components": %s}' % _json(raw.get("est_components")), effort_cfg)
+        parts = comp.check(json.dumps({"components": raw.get("est_components") or []}), effort_cfg)
     except (ValueError, TypeError) as exc:
         raise ValueError(f"bad est_components: {exc}") from exc
     return {"title": title, "one_liner": one_liner, "target_user": user,
-            "core_features": feats, "why_now": " ".join(str(raw.get("why_now") or "").split())[:300],
+            "core_features": feats,
+            "why_now": " ".join(str(raw.get("why_now") or "").split())[:300],
             "gap_evidence_ids": ids, "est_components": parts,
             "effort_hours": comp.effort_hours(parts, effort_cfg)}
-
-
-def _json(value: Any) -> str:
-    import json
-
-    return json.dumps(value if value is not None else [])
 
 
 def words(text: str) -> set[str]:
