@@ -364,6 +364,7 @@ class Workflows:
             out.append({
                 "idea_id": idea_id, "version": 1, "run_id": child, "state": state,
                 "title": idea["title"], "one_liner": idea["one_liner"],
+                "reason": idea["one_liner"],  # the Discover list shows this line
                 "target_user": idea["target_user"], "core_features": idea["core_features"],
                 "why_now": idea["why_now"], "added_gaps": idea["added_gaps"],
                 "missing_features": idea["missing_features"],
