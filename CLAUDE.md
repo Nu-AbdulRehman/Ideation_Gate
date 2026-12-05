@@ -438,3 +438,10 @@ which files it touched, and the `M#` / `D§` / `G§` it delivers. Format:
 This is separate from the per-skill rows required by §6 rule 5. Both go in the same
 file, which is submitted as the AI-usage log (D§6 item 4). A task with no entry is an
 undisclosed AI contribution.
+
+**Where the entry goes (decision 0010).** A feature PR does not edit `docs/AI-USAGE.md` or
+`docs/failure-log.md`: every PR appending to the same file conflicts with every other, and
+fixing that dismisses approvals. Write the entries, word for word, under `## Log entries`
+in the PR description when the work happens. They reach the files through one log-only PR
+(at least daily, and before any release PR into `main`). Skill rows (§6 rule 5) and
+failure-log rows (§5) follow the same route.
