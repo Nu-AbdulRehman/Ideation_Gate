@@ -167,3 +167,10 @@ Every AI-assisted step is logged here as it happens. "What you changed" is manda
 - 2026-12-06 · feat/m5-gemini-provider · Gemini default hosted model, Groq automatic backup in M5 /llm; Gemini cost estimated at paid prices; docs (CLAUDE.md §1.9, AGENTS.md, system design, M5 design) updated; e2e green on k3d. M5, decision 0015. (#80)
 - 2026-12-06 · dev · Filed #81 (Discover returns one idea: ideator@v1 "at most" with Gemini Flash-Lite), diagnosed from M13 traces; audited Member 1's remaining work against D and G.
 - 2026-12-06 · docs/log-batch-2026-12-06c · Second batch: entries of #61, #72, #74, #76–#80 and their failure-log rows (decision 0010).
+- 2026-12-06 · fix/m13-dashboard-status · Dashboard run status read from M2's `runs` table (traces_index never left "running"); cost per verdict now over finished runs. M13, D§4 M13 (#82).
+- 2026-12-06 · feat/m13-eval-harness · First evaluation Job run on k3d: fixed the ConfigMap mount and the lost results (full result to the log); Job resources measured (53m / 23Mi peak); result file with conditions (hosted scorer, not a tuning baseline). M13, G§7, G§9.1, G§10 (#61).
+- 2026-12-06 · feat/m5-gemini-provider · Per-model `burst` for M5's hosted rate bucket; Gemini 5 per 20 s (still 15/min), so a Validate's six scorer calls no longer pass the scorer deadline. M5, decision 0015 (#80, open at batch time).
+- 2026-12-06 · docs/cluster-evidence-2026-12-06 · Discover and dashboard screenshots with captions; what-if v2 target found (idea_1fe8fac06461d772). D§6 item 3.
+- 2026-12-06 · dev · Filed #84 (what-if never offered when a first-five dimension abstains, M11) and commented the M5 root cause; reviewed Member 2's #83 (hand-checked rows must stay verifiable, G§6.1).
+- 2026-12-06 · docs/report-m1-sections · Report sections 5–7 (KB and retrieval, AgenticOps and evaluation, platform), decision 0015 in the table, measurement 7 in resources.md. D§6, G§7, G§9.
+- 2026-12-06 · docs/log-batch-2026-12-06d · Third batch: entries above and their failure-log rows (decision 0010).
