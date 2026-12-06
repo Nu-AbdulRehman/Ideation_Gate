@@ -23,10 +23,12 @@ spec:
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
             - { name: config, mountPath: /etc/ideagate, readOnly: true }
-          # MEASURE: an HTTP client that mostly waits; set from `kubectl top` on the first run.
+          # Measured on the first run (2026-12-06, 46 `kubectl top` samples over 24 min, 33 runs):
+          # peak 53m CPU, 23Mi. Request = peak (memory rounded up to 32Mi); limits 4x CPU, 2x memory,
+          # as for the other services (docs/report/resources.md).
           resources:
-            requests: { cpu: MEASURE, memory: MEASURE }
-            limits: { cpu: MEASURE, memory: MEASURE }
+            requests: { cpu: 53m, memory: 32Mi }
+            limits: { cpu: 212m, memory: 64Mi }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
                              capabilities: { drop: [ALL] } }
       volumes:
