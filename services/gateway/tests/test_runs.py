@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
 from conftest import PROFILE, login, sql
 
 IDEA = "A study planner that turns a course syllabus into weekly tasks."
@@ -255,3 +256,25 @@ def test_short_jwt_secret_refused(dsn):
 
     with pytest.raises(ValidationError):
         settings(dsn, jwt_secret="short")
+
+
+def test_a_quiet_block_is_no_events_not_an_outage():
+    """A step longer than the XREAD block (e.g. a 48 s skeptic call) must keep the SSE stream
+    open: redis-py's read timeout at the end of the block means "nothing new" (seen on k3d)."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    from gateway.repositories.redis_store import RedisStore
+
+    class Stub:
+        def __init__(self, exc: Exception) -> None:
+            self.exc = exc
+
+        async def xread(self, *_a, **_k):
+            raise self.exc
+
+    quiet = RedisStore(Stub(RedisTimeout("Timeout reading from redis:6379")))  # type: ignore[arg-type]
+    assert asyncio.run(quiet.read_stream("run:x:events", "0-0", 5000)) == []
+    down = RedisStore(Stub(RedisConnectionError("refused")))  # type: ignore[arg-type]
+    with pytest.raises(RedisConnectionError):  # a real outage still ends the stream
+        asyncio.run(down.read_stream("run:x:events", "0-0", 5000))

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import secrets
 from collections.abc import AsyncIterator
@@ -25,6 +26,7 @@ from gateway.services.errors import ServiceError
 
 EVENTS = {"step", "tool", "cost", "question", "approval", "done", "error"}
 STREAM_ID = re.compile(r"^\d{1,20}-\d{1,20}$")
+log = logging.getLogger("gateway")
 BLOCK_MS = 5000
 
 
@@ -214,8 +216,9 @@ class RunService:
         while loop.time() < deadline:
             try:
                 entries = await self.store.read_stream(key, last, BLOCK_MS)
-            except Exception:
+            except Exception as exc:
                 # The UI falls back to polling GET /runs/{id} (M1 design §11).
+                log.warning("run event stream unavailable: %s", type(exc).__name__)
                 yield 'event: error\ndata: {"error": "events_unavailable"}\n\n'
                 return
             if not entries:
