@@ -133,10 +133,25 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 const post = <T>(path: string, body?: unknown) =>
   call<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
+// Whether this browser has a session. The cookie is httpOnly, so the UI learns it from the
+// gateway (GET /profile answers 401 without a session) and from log in / log out.
+export const SESSION_EVENT = "session-change";
+export const setSignedIn = (v: boolean) =>
+  window.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: v }));
+export async function probeSession(): Promise<boolean> {
+  try {
+    await call("/profile");
+    return true;
+  } catch (err) {
+    return !(err instanceof ApiError && err.status === 401); // 404 = signed in, no profile yet
+  }
+}
+
 export const api = {
   register: (email: string, password: string) => post<{ user_id: string }>("/auth/register", { email, password }),
-  login: (email: string, password: string) => post<{ status: string }>("/auth/login", { email, password }),
-  logout: () => post<void>("/auth/logout"),
+  login: (email: string, password: string) =>
+    post<{ status: string }>("/auth/login", { email, password }).then((r) => (setSignedIn(true), r)),
+  logout: () => post<void>("/auth/logout").finally(() => setSignedIn(false)),
   getProfile: () => call<Profile>("/profile"),
   putProfile: (p: Profile) => call<Profile>("/profile", { method: "PUT", body: JSON.stringify(p) }),
   discover: (niche: string | null, count: number) =>
