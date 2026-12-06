@@ -1,0 +1,14 @@
+# M3 orchestrator tunables (CLAUDE.md §3). Per-run spend limits stay in budgets.yaml.
+wait_timeout_s: 900          # a paused run waits this long for its user, then fails cleanly
+scout_estimate_pages: 6      # pages an on-demand deep search is expected to fetch (U4)
+max_questions: 2             # clarifying questions per Validate run (U5)
+max_budget_extensions: 2     # how many times the user may approve going over the run budget
+
+# Seconds, per M3 design §8.
+timeouts_s:
+  scorer: 60
+  llm: 60
+  search: 5
+  verdict: 5
+  scout: 60
+  default: 30
