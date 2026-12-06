@@ -9,6 +9,8 @@
 !config/**
 !rubrics/**
 !prompts/**
+!eval/labelled/**
+!eval/baselines/**
 **/tests/**
 **/__pycache__/**
 **/*.pyc

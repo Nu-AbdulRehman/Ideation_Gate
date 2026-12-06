@@ -1,0 +1,19 @@
+[project]
+name = "evaluation"
+version = "0.1.0"
+description = "M13 evaluation harness: the labelled verdict set through the real system (G§7, G§10)"
+requires-python = ">=3.12,<3.13"
+
+[project.optional-dependencies]
+test = ["pytest>=8", "httpx==0.29.0", "PyYAML==6.0.4"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+ignore_missing_imports = true
+check_untyped_defs = true
