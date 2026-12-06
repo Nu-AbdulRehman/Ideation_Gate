@@ -26,7 +26,8 @@ One line of caption per image. The cluster images are real terminal output, capt
 | `discover-results-ui.png` | U3/U4: a Discover run streamed live (critic, prune, validate steps with cost) and its ranked result with the verdict chip and a link to the idea's card. |
 | `devOps-dashboard.png` | M13 dashboard: cost per verdict, cache hit rate, scorer and agent fallback rates, blocked injections, latency per agent (p50/p95), approvals and runs by status. Taken before #82, so every run still shows as "running". |
 
+| `whatif-v2.png` | U6 what-if: v1 of `idea_1fe8fac06461d772` was PIVOT 64 and offered "raise demand_pain 2 → 4 and differentiation 1 → 2 → stable GO 73". v2, re-run from v1, is GO 73, STABLE, confidence 0.88, every gate passing, with evidence-cited scores and engine m11@v1. |
+
 Still to add:
-- **What-if version 2** (U6): `idea_1fe8fac06461d772` (PIVOT 64) offers "raise demand_pain 2 → 4 and differentiation 1 → 2 → stable GO 73".
 - A green and a failing Jenkins run (Member 2).
 - The fine-tuning comparison table (Member 2).
