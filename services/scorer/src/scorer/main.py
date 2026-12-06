@@ -9,15 +9,17 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException
+from prometheus_client import Gauge
 from pydantic import BaseModel, Field
 
 from common.app import make_app
 from contracts import Dimension
-from scorer.backends import Backend, LlamaCppBackend, OllamaBackend
+from scorer.backends import Backend, BackendError, LlamaCppBackend, OllamaBackend
 from scorer.config import Settings, load_settings
 from scorer.service import USAGE, Scorer, load_rubrics
 
 log = logging.getLogger("scorer")
+LOCAL_UP = Gauge("scorer_local_model_up", "1 when the local model answered the last /ready check")
 
 
 class EvidenceBlock(BaseModel):
@@ -57,12 +59,24 @@ def create_app(settings: Settings | None = None, backend: Backend | None = None,
     scorer = Scorer(be, rubrics, s.tools_url, s.fallback_model, http, s.deadline_s)
     warm = {"ok": False}
 
-    async def model_ready() -> None:
-        if not warm["ok"]:
-            await be.warm_up()  # the first /ready needs a successful warm-up call
-            warm["ok"] = True
-        else:
-            await be.ping()  # afterwards a cheap check, so a lost model turns /ready false
+    async def can_score() -> None:
+        """Ready when this pod can answer a /score: the local model is there, or, if it is not,
+        the hosted fallback is reachable through M5. Only when neither is, the pod leaves the
+        Service. An Ollama outage must end in a fallback, not in a scorer nobody can call
+        (CLAUDE.md §1.9, §1.17)."""
+        try:
+            if not warm["ok"]:
+                await be.warm_up()  # the first success also loads the model
+                warm["ok"] = True
+            else:
+                await be.ping()
+            LOCAL_UP.set(1)
+            return
+        except BackendError:
+            LOCAL_UP.set(0)
+            warm["ok"] = False  # warm it up again when it comes back
+        resp = await http.get(f"{s.tools_url.rstrip('/')}/health")
+        resp.raise_for_status()
 
     async def rubrics_loaded() -> None:
         if not rubrics:
@@ -73,7 +87,7 @@ def create_app(settings: Settings | None = None, backend: Backend | None = None,
         yield
         await http.aclose()
 
-    app = make_app("scorer", ready_checks={"rubrics": rubrics_loaded, "model": model_ready},
+    app = make_app("scorer", ready_checks={"rubrics": rubrics_loaded, "scoring": can_score},
                    lifespan=lifespan)
 
     @app.post("/score")
