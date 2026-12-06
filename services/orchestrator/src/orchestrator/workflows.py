@@ -108,8 +108,15 @@ class Workflows:
         old = await self.store.structured(idea_id, version - 1)
         if old_text is None or old is None or one_line(old_text) != one_line(text):
             return None
-        needed = ("verdict_input", "profile", "customer", "idea", "extras", "evidence")
-        return old if all(k in old for k in needed) else None
+        needed = ("verdict_input", "profile", "customer", "idea", "extras", "evidence",
+                  "rubric_set", "flags")
+        if not all(k in old for k in needed):
+            return None
+        # A run degraded by an outage or a bad answer is never built on (CLAUDE.md §1.11), and
+        # scores made under another rubric set are not reused under this one (§1.12).
+        if old["flags"] or old["rubric_set"] != self.rubric_set:
+            return None
+        return old
 
     async def _rerun(self, ctx: Ctx, body: dict[str, Any], old: dict[str, Any]
                      ) -> dict[str, Any]:
@@ -156,7 +163,8 @@ class Workflows:
 
         async with self.r.step(ctx, "CARD", "m3"):
             # `profile` and `customer` are kept so the next version can build on this one.
-            carry = {"profile": profile, "customer": customer}
+            carry = {"profile": profile, "customer": customer, "rubric_set": self.rubric_set,
+                     "flags": sorted(ctx.flags)}
             result = await self._card(idea_id, version, run_id, verdict, verdict_input, items,
                                       extras, idea, evidence, carry)
             # The gateway's cache never stores a result degraded by an outage or a bad answer.

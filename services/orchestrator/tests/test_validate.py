@@ -363,3 +363,25 @@ async def test_a_failed_scorer_marks_validation_failed_when_it_returns_no_dimens
     await start(api)
     await finish(api)
     assert store.runs["run_1"]["result"]["validation_failed"] is True
+
+
+async def test_a_previous_version_hit_by_an_outage_is_never_built_on(api, net, store):
+    net.down.add("validators")  # v1 ends with abstained scores and the fallback_errored flag
+    await first_run(api, store)
+    assert store.struct[("idea_1", 1)]["flags"] == ["fallback_errored"]
+    net.down.clear()
+    mark = len(net.calls)
+    store.texts[("idea_1", 2)] = START["idea_text"]
+    await api.post("/runs", json=second_run(store))
+    await finish(api)
+    assert len(scorer_calls(net, mark)) == 4  # everything is scored again
+
+
+async def test_scores_from_another_rubric_set_are_not_reused(api, net, store):
+    await first_run(api, store)
+    store.struct[("idea_1", 1)]["rubric_set"] = "r0"  # v1 was scored under an older set
+    mark = len(net.calls)
+    store.texts[("idea_1", 2)] = START["idea_text"]
+    await api.post("/runs", json=second_run(store))
+    await finish(api)
+    assert len(scorer_calls(net, mark)) == 4
