@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Title** | Which Groq models serve the `agents`, `scorer`-fallback and `cheap` roles |
-| **Status** | PROPOSED (Member 1, 2026-12-05). Needs Member 2's confirmation, because the agents and scorer roles are theirs. |
+| **Status** | DECIDED (Member 1, 2026-12-05; Member 2 approved it in #30) |
 | **Context** | Design §3 (DECIDED 2026-12-01) put `llama-3.3-70b-versatile` on agents and the scorer fallback, and `llama-3.1-8b-instant` on `cheap`. With the team's Groq key, both now return `404 model_not_found`. Every M5 `POST /llm` call therefore fails with `502 upstream_error`, even though the key itself works (`GET /models` answers 200 with 11 models). G§6.2 needs a hosted fallback for M10, and G§6.3 needs a hosted column in the fine-tuning comparison. |
 | **Options** | (1) `openai/gpt-oss-120b` for agents and the scorer fallback, `openai/gpt-oss-20b` for `cheap`. (2) `qwen/qwen3.8-27b` for every role. (3) `openai/gpt-oss-20b` for every role. |
 | **Decision** | (1), with `reasoning_effort: low` set per model in `config/models.yaml`; M5 passes it on. |
