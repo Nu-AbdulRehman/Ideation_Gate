@@ -296,3 +296,27 @@ describe("review follow-ups", () => {
     expect(approve).toHaveBeenCalledWith("run_1", "run_1-a1", "decline");
   });
 });
+
+import { App } from "./App";
+
+describe("Nav", () => {
+  const gateway = (profileStatus: number) => vi.fn(async (url: string) =>
+    url.endsWith("/auth/login") ? new Response(JSON.stringify({ status: "ok" }), { status: 200 })
+      : new Response(JSON.stringify({ error: "x", message: "x" }), { status: profileStatus }));
+
+  it("shows Log in and Register, not Log out, without a session", async () => {
+    vi.stubGlobal("fetch", gateway(401));
+    render(<MemoryRouter initialEntries={["/discover"]}><App /></MemoryRouter>);
+    expect(await screen.findByRole("link", { name: "Log in" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Register" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+  });
+
+  it("shows only Log out with a session, also before a profile exists", async () => {
+    vi.stubGlobal("fetch", gateway(404));
+    render(<MemoryRouter initialEntries={["/discover"]}><App /></MemoryRouter>);
+    expect(await screen.findByRole("button", { name: "Log out" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Register" })).toBeNull();
+  });
+});
