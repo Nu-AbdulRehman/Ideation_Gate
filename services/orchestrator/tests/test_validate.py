@@ -264,3 +264,99 @@ async def test_unknown_run_and_wrong_state_are_refused(api, net, store):
     r = await api.post("/runs/run_1/approve", json={"approval_id": "a", "decision": "approve"})
     assert r.status_code == 409
     assert (await api.get("/runs/run_1")).json()["state"] == "PENDING"
+
+
+# ---- re-run only what changed (D§4 M3, decision 0012) ----
+
+
+def second_run(store, **start_kw):
+    store.runs["run_4"] = {"id": "run_4", "user_id": "u1", "kind": "validate", "state": "PENDING",
+                           "idea_id": "idea_1", "version": 2, "spent": {}}
+    return {**START, "run_id": "run_4", "version": 2, **start_kw}
+
+
+async def first_run(api, store):
+    store.texts[("idea_1", 1)] = START["idea_text"]
+    await start(api)
+    await finish(api)
+    assert store.runs["run_1"]["state"] == "DONE"
+
+
+def scorer_calls(net, since=0):
+    return [p for h, p, _ in net.calls[since:] if h == "validators"]
+
+
+async def test_a_profile_only_change_scores_feasibility_and_learning_again_and_nothing_else(
+        api, net, store):
+    await first_run(api, store)
+    mark = len(net.calls)
+    store.texts[("idea_1", 2)] = START["idea_text"]
+    more_time = {**PROFILE, "hours_per_week": 40}
+    r = await api.post("/runs", json=second_run(store, profile=more_time))
+    assert r.status_code == 202
+    await finish(api)
+    run = store.runs["run_4"]
+    assert run["state"] == "DONE"
+    assert scorer_calls(net, mark) == ["/score/feasibility"]  # 2 dimensions, not 6
+    after = net.calls[mark:]
+    assert not [c for c in after if c[0] == "tools"]  # no intake model call
+    assert not [c for c in after if c[0] == "kb" and c[1] == "/search"]  # no new search
+    vin = next(b for h, p, b in after if h == "verdict")
+    assert [s["dimension"] for s in vin["scores"]] == [
+        "demand_pain", "competition", "differentiation", "feasibility", "risk", "learning"]
+    assert vin["profile"]["hours_per_week"] == 40
+    assert store.names("question") == []  # the customer is not asked about again
+    steps = [s for s, st in store.steps if st == "running"]
+    assert "REUSE" in steps[-5:] and "INTAKE" not in steps[-5:]
+    # the new version saves what the next one needs
+    assert store.struct[("idea_1", 2)]["profile"]["hours_per_week"] == 40
+
+
+async def test_the_same_profile_and_text_scores_nothing_again_only_the_verdict_engine_runs(
+        api, net, store):
+    await first_run(api, store)
+    mark = len(net.calls)
+    store.texts[("idea_1", 2)] = START["idea_text"]
+    await api.post("/runs", json=second_run(store))
+    await finish(api)
+    assert store.runs["run_4"]["state"] == "DONE"
+    assert scorer_calls(net, mark) == []
+    assert [h for h, p, _ in net.calls[mark:] if h == "verdict"]
+
+
+async def test_changed_idea_text_scores_everything_again(api, net, store):
+    await first_run(api, store)
+    mark = len(net.calls)
+    store.texts[("idea_1", 2)] = "A different idea about something else"
+    await api.post("/runs", json=second_run(store, idea_text="A different idea about something"
+                                                              " else entirely"))
+    await finish(api)
+    assert len(scorer_calls(net, mark)) == 4
+    assert [c for c in net.calls[mark:] if c[0] == "tools"]  # intake ran
+
+
+async def test_a_previous_version_without_the_saved_profile_is_scored_from_scratch(
+        api, net, store):
+    await first_run(api, store)
+    del store.struct[("idea_1", 1)]["profile"]  # saved before this field existed
+    mark = len(net.calls)
+    store.texts[("idea_1", 2)] = START["idea_text"]
+    await api.post("/runs", json=second_run(store))
+    await finish(api)
+    assert len(scorer_calls(net, mark)) == 4
+
+
+async def test_a_failed_scorer_marks_validation_failed_when_it_returns_no_dimension(
+        api, net, store):
+    original = net.scorer
+
+    def skipping(name, body):
+        out = original(name, body)
+        if name == "risk":
+            out["scores"] = []  # M9 answered but skipped its dimension
+        return out
+
+    net.scorer = skipping
+    await start(api)
+    await finish(api)
+    assert store.runs["run_1"]["result"]["validation_failed"] is True

@@ -69,9 +69,12 @@ class Workflows:
     # ================= Validate =================
 
     async def validate(self, ctx: Ctx, body: dict[str, Any]) -> dict[str, Any]:
-        run_id, idea_id, version = ctx.run_id, body["idea_id"], int(body["version"])
-        text = body["idea_text"]
-        profile = body["profile"]
+        idea_id, version = body["idea_id"], int(body["version"])
+        text, profile = body["idea_text"], body["profile"]
+
+        prior = await self._prior(idea_id, version, text)
+        if prior is not None:  # re-run only what changed (D§4 M3, decision 0012)
+            return await self._rerun(ctx, body, prior)
 
         intake = {"problem": "", "customer": ""}
         async with self.r.step(ctx, "INTAKE", "intake"):
@@ -84,7 +87,7 @@ class Workflows:
             async with self.r.step(ctx, "CLARIFY", "intake"):
                 pass
             for n, q in enumerate(qs, 1):
-                pending = {"id": f"{run_id}-q{n}", "text": q["text"], "field": q["field"]}
+                pending = {"id": f"{ctx.run_id}-q{n}", "text": q["text"], "field": q["field"]}
                 answers[q["field"]] = one_line(await self.r.wait_for(
                     ctx, "WAIT_ANSWER", "pending_question", pending, "question"))[:500]
         customer = answers.get("customer") or intake["customer"]
@@ -98,7 +101,48 @@ class Workflows:
 
         async with self.r.step(ctx, "SCORING", "validators"):
             scores, extras, evidence_ids = await self._score_all(ctx, idea, profile, customer)
+        return await self._finish(ctx, body, idea, customer, evidence, scores, extras,
+                                  evidence_ids)
 
+    async def _prior(self, idea_id: str, version: int, text: str) -> dict[str, Any] | None:
+        """The previous version's saved run, when it can be built on: the idea text is
+        unchanged and the run saved what a re-run needs. Anything else scores from scratch."""
+        if version < 2:
+            return None
+        old_text = await self.store.idea_text(idea_id, version - 1)
+        old = await self.store.structured(idea_id, version - 1)
+        if old_text is None or old is None or one_line(old_text) != one_line(text):
+            return None
+        needed = ("verdict_input", "profile", "customer", "idea", "extras", "evidence")
+        return old if all(k in old for k in needed) else None
+
+    async def _rerun(self, ctx: Ctx, body: dict[str, Any], old: dict[str, Any]
+                     ) -> dict[str, Any]:
+        """Same idea text. Evidence, intake and the idea-only scores come from the previous
+        version; only what depends on the profile is scored again (feasibility and learning),
+        and only if the profile changed. M11 then decides again."""
+        profile = body["profile"]
+        async with self.r.step(ctx, "REUSE", "m3"):
+            scores = {s["dimension"]: s for s in old["verdict_input"]["scores"]}
+            extras = dict(old["extras"])
+            evidence_ids = list(dict.fromkeys(
+                i for s in scores.values() for i in s["evidence_ids"]))
+            changed = old["profile"] != profile
+        if changed:
+            async with self.r.step(ctx, "SCORING", "validators"):
+                fresh, more, ids = await self._score_all(
+                    ctx, old["idea"], profile, old["customer"], names=("feasibility",),
+                    base=scores)
+                scores, extras = fresh, {**extras, **more}
+                evidence_ids = list(dict.fromkeys([*evidence_ids, *ids]))
+        return await self._finish(ctx, body, old["idea"], old["customer"], old["evidence"],
+                                  scores, extras, evidence_ids)
+
+    async def _finish(self, ctx: Ctx, body: dict[str, Any], idea: dict[str, str], customer: str,
+                      evidence: list[dict[str, Any]], scores: dict[str, dict[str, Any]],
+                      extras: dict[str, Any], evidence_ids: list[str]) -> dict[str, Any]:
+        run_id, idea_id, version = ctx.run_id, body["idea_id"], int(body["version"])
+        profile = body["profile"]
         async with self.r.step(ctx, "FEATURES", "m3"):
             cited = list(dict.fromkeys(
                 [*evidence_ids, *(i for s in scores.values() for i in s["evidence_ids"])]))
@@ -116,8 +160,10 @@ class Workflows:
             verdict = await self.up.verdict(verdict_input, run_id)
 
         async with self.r.step(ctx, "CARD", "m3"):
+            # `profile` and `customer` are kept so the next version can build on this one.
+            carry = {"profile": profile, "customer": customer, **(body.get("carry") or {})}
             result = await self._card(idea_id, version, run_id, verdict, verdict_input, items,
-                                      extras, idea, evidence, body.get("carry"))
+                                      extras, idea, evidence, carry)
             # The gateway's cache never stores a result degraded by an outage or a bad answer.
             result.update({f: True for f in sorted(ctx.flags)})
             return result
@@ -177,8 +223,9 @@ class Workflows:
                 and len(platforms) >= self.gate["min_platforms"])
 
     async def _score_all(self, ctx: Ctx, idea: dict[str, str], profile: dict[str, Any],
-                         customer: str) -> tuple[dict[str, dict[str, Any]], dict[str, Any],
-                                                 list[str]]:
+                         customer: str, names: tuple[str, ...] = SCORERS,
+                         base: dict[str, dict[str, Any]] | None = None,
+                         ) -> tuple[dict[str, dict[str, Any]], dict[str, Any], list[str]]:
         body = {"idea": idea, "profile": profile, "customer": customer, "run_id": ctx.run_id,
                 "step_id": ctx.step_id}
 
@@ -188,14 +235,14 @@ class Workflows:
             except UpstreamError:
                 return None  # that dimension abstains (M3 design §9)
 
-        results = await asyncio.gather(*(one(n) for n in SCORERS))
+        results = await asyncio.gather(*(one(n) for n in names))
         for res in results:  # what the scorers spent (hosted fallback, component step) counts
             if res is not None:
                 await self.r.charge_usage(ctx, res.get("usage"))
-        scores: dict[str, dict[str, Any]] = {}
+        scores: dict[str, dict[str, Any]] = dict(base or {})
         extras: dict[str, Any] = {}
         ids: list[str] = []
-        for name, res in zip(SCORERS, results, strict=True):
+        for name, res in zip(names, results, strict=True):
             if res is None:
                 await self.store.emit(ctx.run_id, "tool", {"tool": name, "error": "unavailable"})
                 ctx.flags.add("fallback_errored")  # a scorer and its fallback both failed
@@ -232,7 +279,8 @@ class Workflows:
                     extras: dict[str, Any], idea: dict[str, str],
                     searched: list[dict[str, Any]],
                     carry: dict[str, Any] | None = None) -> dict[str, Any]:
-        """`carry`: extra facts stored with the version, e.g. a Discover idea's gap evidence."""
+        """`carry`: extra facts stored with the version (the profile and customer a re-run
+        needs, a Discover idea's gap evidence)."""
         cited = {i for s in verdict["scores"] for i in s["evidence_ids"]}
         shown = [self._ev(i) for i in items if i["evidence_id"] in cited]
         result = {"verdict": verdict, "evidence": shown, "extras": extras, "idea": idea,

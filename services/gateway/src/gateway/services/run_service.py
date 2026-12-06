@@ -147,6 +147,7 @@ class RunService:
             "run_id": run_id, "version": version, "dimension": dimension,
             "claim_index": claim_index,
         })
+        await self.cache.mark_challenged(idea_id, version)  # CLAUDE.md §1.11
         return {"run_id": run_id}
 
     async def whatif(self, user_id: str, idea_id: str, version: int,

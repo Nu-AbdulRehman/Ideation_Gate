@@ -21,6 +21,7 @@ resources:
   - services/agentops.yaml
   - services/ui.yaml
   - services/verdict.yaml
+  - services/critic.yaml
   - jobs/cronjobs.yaml
   - netpol/egress.yaml
   - netpol/ingress.yaml
