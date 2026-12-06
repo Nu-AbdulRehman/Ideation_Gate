@@ -129,3 +129,36 @@ async def test_a_challenge_or_whatif_start_for_another_kind_of_run_is_refused(ap
     r = await api.post("/ideas/idea_1/whatif", json={
         "run_id": "run_2", "version": 1, "new_version": 2, "change_index": 0})  # a challenge row
     assert r.status_code == 409
+
+
+def _saved_version(store):
+    ev = [{"evidence_id": "card_aaaaaaaa#c0", "id": "card_aaaaaaaa#c0", "quote": "q",
+           "source": "github", "card_id": "card_aaaaaaaa", "url": "http://x"}]
+    store.struct[("idea_1", 1)] = {
+        "verdict_input": {"idea_id": "idea_1", "version": 1, "run_id": "run_1",
+                          "scores": [{"dimension": "demand_pain", "score": 3.0, "confidence": 0.8,
+                                      "evidence_ids": ["card_aaaaaaaa#c0"], "features": {},
+                                      "reason": "r", "rubric_version": "demand_pain@v1",
+                                      "model": "m"}]},
+        "verdict": {"verdict": "GO"}, "idea": {"title": "t", "summary": "s"}, "evidence": ev}
+    return ev
+
+
+async def test_a_challenge_with_no_objection_still_returns_the_saved_evidence(api, net, store):
+    ev = _saved_version(store)
+    net.objections = []
+    await api.post("/ideas/idea_1/challenge", json={
+        "run_id": "run_2", "version": 1, "dimension": "demand_pain", "claim_index": 0})
+    await finish(api)
+    res = store.runs["run_2"]["result"]
+    assert store.runs["run_2"]["state"] == "DONE" and res["evidence"] == ev  # §1.4
+
+
+async def test_a_challenge_the_critic_rejects_still_returns_the_saved_evidence(api, net, store):
+    ev = _saved_version(store)
+    net.check_supported = False
+    await api.post("/ideas/idea_1/challenge", json={
+        "run_id": "run_2", "version": 1, "dimension": "demand_pain", "claim_index": 0})
+    await finish(api)
+    res = store.runs["run_2"]["result"]
+    assert res["ignored"] and res["evidence"] == ev
