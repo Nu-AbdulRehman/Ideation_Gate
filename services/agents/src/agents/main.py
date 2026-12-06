@@ -16,7 +16,7 @@ from scoring import components as comp
 from agents import turns
 from agents.config import Settings, load_settings
 from agents.kb import KB
-from agents.llm import Agent, AgentFailed
+from agents.llm import USAGE, Agent, AgentFailed
 from common.app import make_app
 
 
@@ -89,8 +89,14 @@ def create_app(settings: Settings | None = None,
     http = client or httpx.AsyncClient(timeout=s.timeout_s)
     effort = comp.load_effort(s.effort_config)
     kb = KB(http, s.kb_url)
-    agents = {n: Agent(http, s.tools_url, s.agent_model, _load(s.prompts_dir / f"{n}@v1.yaml"))
+    agents = {n: Agent(http, s.tools_url, s.agent_model, _load(s.prompts_dir / f"{n}@v1.yaml"),
+                       s.fallback_model)
               for n in ("ideator", "gap_analyst", "skeptic")}
+
+    def metered() -> dict[str, float]:
+        usage = {"tokens": 0.0, "usd": 0.0}
+        USAGE.set(usage)  # the turn's model calls add to it; the route returns it
+        return usage
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -111,18 +117,23 @@ def create_app(settings: Settings | None = None,
 
     @app.post("/ideate")
     async def ideate(body: IdeateBody) -> dict[str, Any]:
-        return await turns.ideate(agents["ideator"], kb, effort, body.model_dump(), s.max_ideas,
-                                  s.dup_similarity, s.effort_slack)
+        usage = metered()
+        out = await turns.ideate(agents["ideator"], kb, effort, body.model_dump(), s.max_ideas,
+                                 s.dup_similarity, s.effort_slack, s.copy_without_customer)
+        return {**out, "usage": usage}
 
     @app.post("/gaps")
     async def gaps(body: GapsBody) -> dict[str, Any]:
-        return await turns.gaps(agents["gap_analyst"], kb, body.model_dump())
+        usage = metered()
+        return {**await turns.gaps(agents["gap_analyst"], kb, body.model_dump()), "usage": usage}
 
     @app.post("/skeptic")
     async def skeptic(body: SkepticBody) -> dict[str, Any]:
         if (body.ideas is None) == (body.idea is None):
             return JSONResponse(status_code=422, content={  # type: ignore[return-value]
                 "error": "validation", "message": "send either ideas or idea"})
-        return await turns.skeptic(agents["skeptic"], kb, body.model_dump(), 3)
+        usage = metered()
+        out = await turns.skeptic(agents["skeptic"], kb, body.model_dump(), s.max_objections)
+        return {**out, "usage": usage}
 
     return app

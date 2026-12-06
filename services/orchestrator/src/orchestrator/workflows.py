@@ -24,8 +24,6 @@ log = logging.getLogger("orchestrator")
 SCORERS = ("demand", "compdiff", "feasibility", "risk")
 SCORER_DIMS = {"demand": ("demand_pain",), "compdiff": ("competition", "differentiation"),
                "feasibility": ("feasibility", "learning"), "risk": ("risk",)}
-SCOUT_ESTIMATE_PAGES = 6
-MAX_QUESTIONS = 2
 DEFEATING = ("demand_pain", "competition", "risk")  # M8 design §3
 
 
@@ -47,7 +45,7 @@ def parse_intake(raw: str) -> dict[str, str]:
             "customer": one_line(data.get("customer") or "")[:300]}
 
 
-def questions_for(intake: dict[str, str]) -> list[dict[str, str]]:
+def questions_for(intake: dict[str, str], limit: int) -> list[dict[str, str]]:
     """Code decides what to ask: only fields that feed a gate or a feature (U5), at most 2.
     Customer feeds the duplicate gate; the problem feeds evidence search and demand."""
     out = []
@@ -55,13 +53,15 @@ def questions_for(intake: dict[str, str]) -> list[dict[str, str]]:
         out.append({"field": "customer", "text": "Who is this for? A few words are enough."})
     if not intake["problem"]:
         out.append({"field": "problem", "text": "What problem does it solve for them?"})
-    return out[:MAX_QUESTIONS]
+    return out[:limit]
 
 
 class Workflows:
     def __init__(self, runner: Runner, store: Store, up: Upstreams, intake_prompt: dict[str, Any],
-                 evidence_gate: dict[str, int], rubric_set: str) -> None:
+                 evidence_gate: dict[str, int], rubric_set: str,
+                 scout_pages: int = 6, max_questions: int = 2) -> None:
         self.r, self.store, self.up = runner, store, up
+        self.scout_pages, self.max_questions = scout_pages, max_questions
         self.prompt = intake_prompt
         self.gate = evidence_gate
         self.rubric_set = rubric_set
@@ -79,7 +79,7 @@ class Workflows:
             intake = body.get("intake") or await self._intake(ctx, text)
 
         answers: dict[str, str] = {}
-        qs = questions_for(intake)
+        qs = questions_for(intake, self.max_questions)
         if qs:
             async with self.r.step(ctx, "CLARIFY", "intake"):
                 pass
@@ -116,8 +116,11 @@ class Workflows:
             verdict = await self.up.verdict(verdict_input, run_id)
 
         async with self.r.step(ctx, "CARD", "m3"):
-            return await self._card(idea_id, version, run_id, verdict, verdict_input, items,
-                                    extras, idea, evidence)
+            result = await self._card(idea_id, version, run_id, verdict, verdict_input, items,
+                                      extras, idea, evidence, body.get("carry"))
+            # The gateway's cache never stores a result degraded by an outage or a bad answer.
+            result.update({f: True for f in sorted(ctx.flags)})
+            return result
 
     async def _intake(self, ctx: Ctx, text: str) -> dict[str, str]:
         msgs = [{"role": "system", "content": self.prompt["system"]},
@@ -144,7 +147,7 @@ class Workflows:
         if self._enough(items):
             return items
         # Below the evidence gate: a deeper search costs pages, so M12 decides (U4).
-        estimate = {"pages": SCOUT_ESTIMATE_PAGES, "tokens": 0, "usd": 0.0}
+        estimate = {"pages": self.scout_pages, "tokens": 0, "usd": 0.0}
         gate = await self.up.budget_gate(ctx.run_id, "deep_search", estimate, ctx.spent)
         go = gate["decision"] == "ok"
         if gate["decision"] == "needs_approval" and not interactive:
@@ -157,12 +160,14 @@ class Workflows:
             go = decision == "approve"
         if go:
             try:
-                await self.up.scout(query, SCOUT_ESTIMATE_PAGES, ctx.run_id)
-                await self.r.charge(ctx, pages=SCOUT_ESTIMATE_PAGES)
-                await self.store.emit(ctx.run_id, "tool", {"tool": "scout", "pages": 6})
+                await self.up.scout(query, self.scout_pages, ctx.run_id)
+                await self.r.charge(ctx, pages=self.scout_pages)
+                await self.store.emit(ctx.run_id, "tool",
+                                      {"tool": "scout", "pages": self.scout_pages})
                 items = await self.up.search(query, 30, ctx.run_id)
             except UpstreamError:  # continue with what we have; the verdict says what's missing
                 log.warning("run %s: on-demand scout failed", ctx.run_id)
+                ctx.flags.add("source_outage")  # thin evidence from an outage is not cached
         return items
 
     def _enough(self, items: list[dict[str, Any]]) -> bool:
@@ -184,12 +189,16 @@ class Workflows:
                 return None  # that dimension abstains (M3 design §9)
 
         results = await asyncio.gather(*(one(n) for n in SCORERS))
+        for res in results:  # what the scorers spent (hosted fallback, component step) counts
+            if res is not None:
+                await self.r.charge_usage(ctx, res.get("usage"))
         scores: dict[str, dict[str, Any]] = {}
         extras: dict[str, Any] = {}
         ids: list[str] = []
         for name, res in zip(SCORERS, results, strict=True):
             if res is None:
                 await self.store.emit(ctx.run_id, "tool", {"tool": name, "error": "unavailable"})
+                ctx.flags.add("fallback_errored")  # a scorer and its fallback both failed
                 for d in SCORER_DIMS[name]:
                     scores[d] = abstained(d, self.rubric_set, "scorer unavailable")
                 continue
@@ -198,7 +207,9 @@ class Workflows:
             extras.update(res.get("extras") or {})
             ids += res.get("evidence_ids") or []
         for d in DIMENSIONS:  # a validator that skipped a dimension must not break the verdict
-            scores.setdefault(d, abstained(d, self.rubric_set, "no score returned"))
+            if d not in scores:
+                ctx.flags.add("validation_failed")
+                scores[d] = abstained(d, self.rubric_set, "no score returned")
         return scores, extras, ids
 
     @staticmethod
@@ -219,7 +230,9 @@ class Workflows:
     async def _card(self, idea_id: str, version: int, run_id: str, verdict: dict[str, Any],
                     verdict_input: dict[str, Any], items: list[dict[str, Any]],
                     extras: dict[str, Any], idea: dict[str, str],
-                    searched: list[dict[str, Any]]) -> dict[str, Any]:
+                    searched: list[dict[str, Any]],
+                    carry: dict[str, Any] | None = None) -> dict[str, Any]:
+        """`carry`: extra facts stored with the version, e.g. a Discover idea's gap evidence."""
         cited = {i for s in verdict["scores"] for i in s["evidence_ids"]}
         shown = [self._ev(i) for i in items if i["evidence_id"] in cited]
         result = {"verdict": verdict, "evidence": shown, "extras": extras, "idea": idea,
@@ -227,7 +240,7 @@ class Workflows:
         await self.store.save_verdict(idea_id, version, run_id, verdict)
         await self.store.set_structured(idea_id, version, {
             "verdict_input": verdict_input, "verdict": verdict, "evidence": shown,
-            "extras": extras, "idea": idea})
+            "extras": extras, "idea": idea, **(carry or {})})
         return result
 
     @staticmethod
@@ -261,6 +274,7 @@ class Workflows:
                     "gaps": [{"text": g["title"], "evidence_ids": g["evidence_ids"]} for g in gaps],
                     "evidence": evidence, "previous": previous[:6]}, run_id)
                 fresh = [{**i, "id": f"gen_{uuid.uuid4().hex[:10]}"} for i in made["ideas"]]
+                await self.r.charge_usage(ctx, made.get("usage"))
                 dropped += [{**d, "round": rounds} for d in made.get("dropped", [])]
             if not fresh:
                 break
@@ -269,6 +283,7 @@ class Workflows:
                     "run_id": run_id, "ideas": [
                         {"id": i["id"], "title": i["title"], "one_liner": i["one_liner"]}
                         for i in fresh]}, run_id)
+                await self.r.charge_usage(ctx, gap_data.get("usage"))
                 extra = {r["idea_id"]: r for r in gap_data["results"]}
                 for i in fresh:
                     i["added_gaps"] = extra.get(i["id"], {}).get("added_gaps", [])
@@ -278,11 +293,11 @@ class Workflows:
                     "run_id": run_id, "ideas": [
                         {"id": i["id"], "title": i["title"], "one_liner": i["one_liner"]}
                         for i in fresh]}, run_id)
+                await self.r.charge_usage(ctx, attacks.get("usage"))
                 by_idea = {r["idea_id"]: r["objections"] for r in attacks["results"]}
             async with self.r.step(ctx, "CRITIC", "critic"):
                 for i in fresh:
-                    i["objections"] = await self._critic(i["id"], by_idea.get(i["id"], []),
-                                                         ctx.run_id)
+                    i["objections"] = await self._critic(ctx, i["id"], by_idea.get(i["id"], []))
             async with self.r.step(ctx, "PRUNE", "m3"):
                 removed = [i for i in fresh if self._defeated(i)]
                 for i in removed:
@@ -318,16 +333,19 @@ class Workflows:
         gaps = [{**g, "evidence_ids": [i for i in g["evidence_ids"] if i in have]} for g in gaps]
         return niches, [g for g in gaps if g["evidence_ids"]], evidence
 
-    async def _critic(self, idea_id: str, objections: list[dict[str, Any]],
-                      run_id: str) -> list[dict[str, Any]]:
+    async def _critic(self, ctx: Ctx, idea_id: str,
+                      objections: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Each objection goes to M12 /check; only evidence-backed ones count (D§5.3)."""
         if not objections:
             return []
         claims = [{"id": f"{idea_id}-o{n}", "text": o["claim"], "evidence_ids": o["evidence_ids"]}
                   for n, o in enumerate(objections)]
-        checked = await self.up.check(claims, run_id)
-        return [{**o, "accepted": bool(c["supported"])}
-                for o, c in zip(objections, checked, strict=True)]
+        checked, usage = await self.up.check(claims, ctx.run_id)
+        await self.r.charge_usage(ctx, usage)
+        if len(checked) != len(objections):  # M12 answered for a different number of claims
+            raise UpstreamError("critic", "wrong number of results")
+        return [{**o, "accepted": bool(c["supported"])} for o, c in zip(objections, checked,
+                                                                          strict=True)]
 
     @staticmethod
     def _defeated(idea: dict[str, Any]) -> bool:
@@ -349,17 +367,21 @@ class Workflows:
                 await self.store.emit(ctx.run_id, "tool", {
                     "tool": "validate", "idea": idea["title"], "n": n, "of": len(survivors),
                     "run_id": child})
-                cctx = Ctx(child, "validate")
+                cctx = Ctx(child, "validate", within=ctx)  # one budget for the whole Discover run
 
                 async def work(c: Ctx, idea_id: str = idea_id, text: str = text,
                                idea: dict[str, Any] = idea) -> dict[str, Any]:
                     return await self.validate(c, {
                         "idea_id": idea_id, "version": 1, "idea_text": text,
                         "profile": body["profile"], "interactive": False,
+                        "carry": {"gap_evidence_ids": idea["gap_evidence_ids"]},
                         "intake": {"problem": idea["one_liner"][:500],
                                    "customer": idea["target_user"][:300]}})
 
                 state, result = await self.r.execute(cctx, work)
+            if state == "STOPPED_BUDGET":  # the user declined to go on: Discover stops too
+                raise RunStopped("STOPPED_BUDGET",
+                                 str(result.get("error", "stopped at the budget")))
             v = result.get("verdict") or {}
             out.append({
                 "idea_id": idea_id, "version": 1, "run_id": child, "state": state,
@@ -367,6 +389,7 @@ class Workflows:
                 "reason": idea["one_liner"],  # the Discover list shows this line
                 "target_user": idea["target_user"], "core_features": idea["core_features"],
                 "why_now": idea["why_now"], "added_gaps": idea["added_gaps"],
+                "gap_evidence_ids": idea["gap_evidence_ids"],  # every idea cites its gap (D§4 M8)
                 "missing_features": idea["missing_features"],
                 "objections": [o for o in idea["objections"]],
                 "verdict": v.get("verdict"), "score": v.get("score"),
@@ -381,20 +404,28 @@ class Workflows:
         version, dim = int(body["version"]), body["dimension"]
         saved = await self._saved(idea_id, version)
         vin, evidence = saved["verdict_input"], saved.get("evidence", [])
-        score = next(s for s in vin["scores"] if s["dimension"] == dim)
+        score = next((s for s in vin["scores"] if s["dimension"] == dim), None)
+        if score is None:
+            raise RunStopped("FAILED", f"that version has no {dim} score to challenge")
         async with self.r.step(ctx, "SKEPTIC", "agents"):
             data = await self.up.agents("/skeptic", {
                 "idea": saved["idea"], "dimension": dim, "score": score,
                 "evidence": evidence, "run_id": ctx.run_id}, ctx.run_id)
+            await self.r.charge_usage(ctx, data.get("usage"))
             objections = data.get("objections") or []
             if not objections:
                 return {"verdict": saved["verdict"], "applied": [], "ignored": [],
                         "note": "no objection was raised"}
-            chosen = objections[int(body.get("claim_index", 0)) % len(objections)]
+            index = int(body.get("claim_index", 0))
+            if not 0 <= index < len(objections):  # never silently pick a different objection
+                raise RunStopped("FAILED", f"there is no objection number {index + 1}")
+            chosen = objections[index]
         async with self.r.step(ctx, "CRITIC", "critic"):
-            checked = (await self.up.check([{"id": chosen["objection_id"], "text": chosen["claim"],
-                                             "evidence_ids": chosen["evidence_ids"]}],
-                                           ctx.run_id))[0]
+            results, usage = await self.up.check(
+                [{"id": chosen["objection_id"], "text": chosen["claim"],
+                  "evidence_ids": chosen["evidence_ids"]}], ctx.run_id)
+            await self.r.charge_usage(ctx, usage)
+            checked = results[0]
         if not checked["supported"]:  # unsupported objections are discarded (D§5.3)
             return {"verdict": saved["verdict"], "applied": [],
                     "ignored": [{"objection_id": chosen["objection_id"],

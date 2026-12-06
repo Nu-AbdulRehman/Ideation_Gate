@@ -12,11 +12,13 @@ async def start(api, **kw):
 
 
 async def wait_for(store, event, runs=1):
-    for _ in range(200):
-        if len(store.names(event)) >= runs:
-            return
-        await asyncio.sleep(0.01)
-    raise AssertionError(f"no {event} event; saw {[e for _, e, _ in store.events]}")
+    while len(store.names(event)) < runs:
+        store.changed.clear()
+        try:
+            await asyncio.wait_for(store.changed.wait(), 5)
+        except TimeoutError:
+            raise AssertionError(
+                f"no {event} event; saw {[e for _, e, _ in store.events]}") from None
 
 
 async def test_happy_path_runs_every_state_in_order_and_saves_the_card(api, net, store):
@@ -74,8 +76,12 @@ async def test_missing_customer_pauses_in_wait_answer_and_resumes(api, net, stor
     assert store.runs["run_1"]["state"] == "DONE"
     body = next(b for h, p, b in net.calls if h == "validators")
     assert body["customer"] == "university lab staff"
-    again = await api.post("/runs/run_1/answer", json={"question_id": q["id"], "answer": "x"})
-    assert again.status_code == 409  # already answered: not waiting any more
+    # an exact repeat (the gateway retries) is accepted again; a different answer is not
+    same = await api.post("/runs/run_1/answer", json={"question_id": q["id"],
+                                                      "answer": "  university\nlab staff "})
+    assert same.status_code == 202
+    other = await api.post("/runs/run_1/answer", json={"question_id": q["id"], "answer": "x"})
+    assert other.status_code == 409
 
 
 async def test_at_most_two_questions_and_only_for_missing_fields(api, net, store):
@@ -166,13 +172,82 @@ async def test_verdict_engine_down_fails_the_run_with_a_readable_message(api, ne
     assert store.verdicts == []
 
 
-async def test_step_budget_stops_the_run(api, net, store):
+async def test_step_budget_asks_and_a_decline_stops_the_run(api, net, store):
     api.runner.budgets["per_run"]["max_steps"] = 2
     await start(api)
+    await wait_for(store, "approval")
+    a = store.names("approval")[0]
+    assert a["action"] == "continue_over_budget" and "steps" in a["reason"]
+    await api.post("/runs/run_1/approve", json={"approval_id": a["id"], "decision": "decline"})
     await finish(api)
     assert store.runs["run_1"]["state"] == "STOPPED_BUDGET"
     assert "CARD" not in [s for s, _ in store.steps] and store.verdicts == []
-    assert "step budget" in store.runs["run_1"]["result"]["error"]
+    assert "steps budget" in store.runs["run_1"]["result"]["error"]
+
+
+async def test_scorer_spend_is_charged_and_over_budget_asks_the_user(api, net, store):
+    """Spend the scorers report counts toward max_tokens / max_cost_usd (CLAUDE.md §1.10)."""
+    net.usage = {"tokens": 70000, "usd": 0.02}  # each of the four scorers: 280k tokens in total
+    await start(api)
+    await wait_for(store, "approval")
+    a = store.names("approval")[0]
+    assert a["action"] == "continue_over_budget" and "token or cost" in a["reason"]
+    assert store.runs["run_1"]["spent"]["tokens"] > 120000
+    await api.post("/runs/run_1/approve", json={"approval_id": a["id"], "decision": "decline"})
+    await finish(api)
+    assert store.runs["run_1"]["state"] == "STOPPED_BUDGET" and store.verdicts == []
+
+
+async def test_approving_going_over_budget_adds_one_budget_and_the_run_continues(api, net, store):
+    net.usage = {"tokens": 70000, "usd": 0.0}  # 280k tokens: over 120k once, under 240k... twice
+    api.runner.budgets["per_run"]["max_tokens"] = 150000
+    await start(api)
+    await wait_for(store, "approval")
+    await api.post("/runs/run_1/approve", json={
+        "approval_id": store.names("approval")[0]["id"], "decision": "approve"})
+    await finish(api)
+    assert store.runs["run_1"]["state"] == "DONE" and len(store.verdicts) == 1
+    assert len(store.names("approval")) == 1  # 280k + intake fits in two budgets
+
+
+async def test_missing_or_garbled_usage_costs_nothing_and_never_breaks_the_run(api, net, store):
+    net.usage = {"tokens": "lots", "usd": None}
+    await start(api)
+    await finish(api)
+    assert store.runs["run_1"]["state"] == "DONE"
+
+
+async def test_a_run_degraded_by_an_outage_carries_the_flags_the_cache_reads(api, net, store):
+    net.down.add("validators")
+    await start(api)
+    await finish(api)
+    assert store.runs["run_1"]["result"]["fallback_errored"] is True
+
+
+async def test_a_failed_deep_search_marks_the_result_as_a_source_outage(api, net, store):
+    net.search_items = [net.search_items[0]]
+    net.down.add("scouts")
+    await start(api)
+    await finish(api)
+    assert store.runs["run_1"]["result"]["source_outage"] is True
+
+
+async def test_a_healthy_run_carries_no_degraded_flag(api, net, store):
+    await start(api)
+    await finish(api)
+    r = store.runs["run_1"]["result"]
+    assert not any(k in r for k in ("validation_failed", "fallback_errored", "source_outage"))
+
+
+async def test_a_start_after_the_run_finished_does_nothing(api, net, store):
+    await start(api)
+    await finish(api)
+    verdicts = len(store.verdicts)
+    again = await start(api)
+    await finish(api)
+    assert again.status_code == 202 and len(store.verdicts) == verdicts
+    wrong = await api.post("/runs", json={**START, "kind": "validate", "user_id": "someone"})
+    assert wrong.status_code == 409
 
 
 async def test_starting_the_same_run_twice_runs_it_once(api, net, store):

@@ -111,3 +111,74 @@ async def test_validation_ranks_go_above_pivot_whatever_the_order_they_ran_in(ap
     run = await start(api, store)
     ideas = run["result"]["ideas"]
     assert [i["verdict"] for i in ideas] == ["GO", "PIVOT"] and ideas[1]["idea_id"] == calls[0]
+
+
+async def wait_for(store, event):
+    import asyncio
+
+    while not store.names(event):
+        store.changed.clear()
+        await asyncio.wait_for(store.changed.wait(), 5)
+
+
+async def test_agent_spend_counts_and_a_decline_at_the_budget_stops_discover(api, net, store):
+    """Ideator, gap analyst, skeptic and critic usage is charged to the Discover run."""
+    import asyncio
+
+    net.usage = {"tokens": 50000, "usd": 0.0}
+    store.runs["run_d"] = {"id": "run_d", "user_id": "u1", "kind": "discover", "state": "PENDING",
+                           "idea_id": None, "version": None, "spent": {}}
+    r = await api.post("/runs", json={"run_id": "run_d", "kind": "discover", "user_id": "u1",
+                                      "profile": PROFILE, "profile_version": 1,
+                                      "niche": "education", "count": 2})
+    assert r.status_code == 202
+    await wait_for(store, "approval")
+    a = store.names("approval")[0]
+    assert a["action"] == "continue_over_budget" and a["id"].startswith("run_d-")
+    await api.post("/runs/run_d/approve", json={"approval_id": a["id"], "decision": "decline"})
+    await asyncio.gather(*list(api.runner.tasks.values()))
+    assert store.runs["run_d"]["state"] == "STOPPED_BUDGET" and store.generated == []
+
+
+async def test_children_spend_from_the_parents_budget_not_a_fresh_one(api, net, store):
+    net.usage = {"tokens": 5000, "usd": 0.0}
+    run = await start(api, store)
+    assert run["state"] == "DONE"
+    # ideate, gaps, skeptic = 3 agent calls; two children x four scorers: all on one tally
+    assert run["spent"]["tokens"] == 5000 * (3 + 2 * 4)
+
+
+async def test_a_declined_budget_inside_a_child_ends_discover_and_asks_on_the_parent(
+        api, net, store):
+    import asyncio
+
+    net.usage = {"tokens": 35000, "usd": 0.0}
+    store.runs["run_d"] = {"id": "run_d", "user_id": "u1", "kind": "discover", "state": "PENDING",
+                           "idea_id": None, "version": None, "spent": {}}
+    await api.post("/runs", json={"run_id": "run_d", "kind": "discover", "user_id": "u1",
+                                  "profile": PROFILE, "profile_version": 1, "niche": "edu",
+                                  "count": 2})
+    await wait_for(store, "approval")  # 3 agent calls = 105k; the first child's scorers pass 120k
+    a = store.names("approval")[0]
+    await api.post("/runs/run_d/approve", json={"approval_id": a["id"], "decision": "decline"})
+    await asyncio.gather(*list(api.runner.tasks.values()))
+    run = store.runs["run_d"]
+    assert (run["state"] == "STOPPED_BUDGET" and "declined" in run["result"]["error"]) \
+        or "at your request" in run["result"]["error"]
+    assert all(e[0] == "run_d" for e in store.events if e[1] == "approval")
+
+
+async def test_every_discover_idea_cites_its_gap_evidence_and_the_version_keeps_it(
+        api, net, store):
+    run = await start(api, store)
+    idea = run["result"]["ideas"][0]
+    assert idea["gap_evidence_ids"] == ["card_aaaaaaaa#c0"]
+    assert store.struct[(idea["idea_id"], 1)]["gap_evidence_ids"] == ["card_aaaaaaaa#c0"]
+
+
+async def test_a_critic_that_answers_for_the_wrong_number_of_claims_fails_naming_it(
+        api, net, store):
+    two = [{**HIGH, "evidence_ids": ["card_aaaaaaaa#c0"]}] * 2
+    net.attacks = {"Alpha": two}  # the fake critic answers for one claim only
+    run = await start(api, store)
+    assert run["state"] == "FAILED" and run["result"]["dependency"] == "critic"

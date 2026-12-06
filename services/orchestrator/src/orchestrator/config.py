@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 
 def _repo_file(name: str) -> Path:
     for parent in Path(__file__).resolve().parents:
@@ -31,10 +33,17 @@ class Settings:
     rubric_set_version: str
     agent_model: str
     timeouts: dict[str, float]  # seconds, per M3 design §8
+    wait_timeout_s: float = 900.0
+    scout_estimate_pages: int = 6
+    max_questions: int = 2
+    max_budget_extensions: int = 2
 
 
 def load_settings() -> Settings:
     env = os.environ.get
+    tun = yaml.safe_load(Path(
+        env("ORCHESTRATOR_CONFIG") or _repo_file("config/orchestrator.yaml")
+    ).read_text(encoding="utf-8"))
     return Settings(
         database_url=env("APP_DATABASE_URL", ""),
         redis_url=env("REDIS_URL", "redis://redis:6379/0"),
@@ -52,6 +61,9 @@ def load_settings() -> Settings:
         intake_prompt=Path(env("INTAKE_PROMPT") or _repo_file("prompts/intake@v1.yaml")),
         rubric_set_version=env("RUBRIC_SET_VERSION", "r1"),
         agent_model=env("AGENT_MODEL", "openai/gpt-oss-120b"),
-        timeouts={"scorer": 60.0, "llm": 60.0, "search": 5.0, "verdict": 5.0, "scout": 60.0,
-                  "default": 30.0},
+        timeouts={k: float(v) for k, v in tun["timeouts_s"].items()},
+        wait_timeout_s=float(tun["wait_timeout_s"]),
+        scout_estimate_pages=int(tun["scout_estimate_pages"]),
+        max_questions=int(tun["max_questions"]),
+        max_budget_extensions=int(tun["max_budget_extensions"]),
     )

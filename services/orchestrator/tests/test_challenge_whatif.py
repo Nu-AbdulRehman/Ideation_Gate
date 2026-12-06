@@ -79,3 +79,29 @@ async def test_whatif_with_a_change_that_is_not_listed_fails(api, net, store):
     await finish(api)
     assert store.runs["run_3"]["state"] == "FAILED"
     assert "not on the list" in store.runs["run_3"]["result"]["error"]
+
+
+async def test_an_objection_number_that_does_not_exist_fails_the_run_not_another_objection(
+        api, net, store):
+    store.struct[("idea_1", 1)] = {
+        "verdict_input": {"idea_id": "idea_1", "version": 1, "run_id": "run_1",
+                          "scores": [{"dimension": "demand_pain", "score": 3.0, "confidence": 0.8,
+                                      "evidence_ids": [], "features": {}, "reason": "r",
+                                      "rubric_version": "demand_pain@v1", "model": "m"}]},
+        "verdict": {"verdict": "GO"}, "idea": {"title": "t", "summary": "s"}, "evidence": []}
+    r = await api.post("/ideas/idea_1/challenge", json={
+        "run_id": "run_2", "version": 1, "dimension": "demand_pain", "claim_index": 4})
+    assert r.status_code == 202
+    await finish(api)
+    assert store.runs["run_2"]["state"] == "FAILED"
+    assert "objection number 5" in store.runs["run_2"]["result"]["error"]
+
+
+async def test_a_dimension_the_version_never_scored_fails_readably(api, net, store):
+    store.struct[("idea_1", 1)] = {"verdict_input": {"scores": []}, "verdict": {},
+                                   "idea": {}, "evidence": []}
+    await api.post("/ideas/idea_1/challenge", json={
+        "run_id": "run_2", "version": 1, "dimension": "risk", "claim_index": 0})
+    await finish(api)
+    assert store.runs["run_2"]["state"] == "FAILED"
+    assert "no risk score" in store.runs["run_2"]["result"]["error"]

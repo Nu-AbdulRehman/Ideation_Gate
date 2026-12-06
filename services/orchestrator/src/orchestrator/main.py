@@ -82,10 +82,10 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     }, s.timeouts, s.agent_model)
     budgets = load_yaml(s.budgets_config)
     trace = TraceClient(s.agentops_url)
-    runner = Runner(st, up, budgets, trace)
+    runner = Runner(st, up, budgets, trace, s.wait_timeout_s, s.max_budget_extensions)
     verdict_cfg = load_yaml(s.verdict_config)
     wf = Workflows(runner, st, up, load_yaml(s.intake_prompt), verdict_cfg["evidence_gate"],
-                   s.rubric_set_version)
+                   s.rubric_set_version, s.scout_estimate_pages, s.max_questions)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -114,7 +114,11 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
 
     @app.post("/runs", status_code=202)
     async def start(body: StartRun) -> dict[str, str]:
-        await known_run(body.run_id)  # the gateway creates the row first
+        row = await known_run(body.run_id)  # the gateway creates the row first
+        if row["kind"] != body.kind or row["user_id"] != body.user_id:
+            raise HTTPException(409, "that run belongs to something else")
+        if row["state"] != "PENDING":  # a retry after it started or finished: do nothing
+            return {"run_id": body.run_id}
         profile = body.profile.model_dump()
         if body.kind == "validate":
             if not body.idea_id or body.version is None or not body.idea_text:
@@ -156,7 +160,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
 
     @app.post("/ideas/{idea_id}/challenge", status_code=202)
     async def challenge(idea_id: str, body: ChallengeBody) -> dict[str, str]:
-        await known_run(body.run_id)
+        row = await known_run(body.run_id)
+        if row["state"] != "PENDING":
+            return {"run_id": body.run_id}
         payload = body.model_dump()
 
         async def work(ctx: Ctx) -> dict[str, Any]:
@@ -167,7 +173,9 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
 
     @app.post("/ideas/{idea_id}/whatif", status_code=202)
     async def whatif(idea_id: str, body: WhatIfBody) -> dict[str, str]:
-        await known_run(body.run_id)
+        row = await known_run(body.run_id)
+        if row["state"] != "PENDING":
+            return {"run_id": body.run_id}
         payload = body.model_dump()
 
         async def work(ctx: Ctx) -> dict[str, Any]:

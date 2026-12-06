@@ -23,7 +23,6 @@ from orchestrator.store import Store
 log = logging.getLogger("orchestrator")
 RUNS = Counter("runs_total", "Runs by kind and final state", ["kind", "state"])
 STEP_SECONDS = Histogram("run_step_seconds", "Step latency", ["state"])
-WAIT_TIMEOUT_S = 900.0  # a paused run waits 15 minutes for its user, then fails cleanly
 
 
 class RunStopped(Exception):
@@ -37,18 +36,40 @@ class RunStopped(Exception):
 class Ctx:
     """One run's mutable state: ids, spend, and the step counter."""
 
-    def __init__(self, run_id: str, kind: str, spent: dict[str, float] | None = None) -> None:
+    def __init__(self, run_id: str, kind: str, spent: dict[str, float] | None = None,
+                 within: Ctx | None = None) -> None:
+        """`within`: the run this one belongs to (a Discover child). A child spends from the
+        same budget as its parent, never from a fresh one (CLAUDE.md §1.10)."""
         self.run_id, self.kind = run_id, kind
-        self.spent: dict[str, float] = spent or {"steps": 0, "tokens": 0, "usd": 0.0, "pages": 0}
+        self.top: Ctx = within.top if within else self
+        self.spent: dict[str, float] = (
+            within.spent if within else spent or {"steps": 0, "tokens": 0, "usd": 0.0, "pages": 0})
         self.step_id = 0
         self.parent: int | None = None
+        self._extensions = 0
+        # Degraded-result flags the gateway's cache reads (CLAUDE.md §1.11): validation_failed,
+        # fallback_errored, source_outage. A run that sets one is never cached.
+        self.flags: set[str] = set()
+
+    @property
+    def extensions(self) -> int:
+        """Times the user approved going over budget; each adds one more budget. Shared by a
+        run and its children."""
+        return self.top._extensions
+
+    @extensions.setter
+    def extensions(self, value: int) -> None:
+        self.top._extensions = value
 
 
 class Runner:
     def __init__(self, store: Store, up: Upstreams, budgets: dict[str, Any],
-                 trace: TraceClient | None = None) -> None:
+                 trace: TraceClient | None = None, wait_timeout_s: float = 900.0,
+                 max_extensions: int = 2) -> None:
         self.store, self.up, self.budgets = store, up, budgets
         self.trace = trace
+        self.wait_timeout_s, self.max_extensions = wait_timeout_s, max_extensions
+        self.answered: dict[str, dict[str, str]] = {}  # run -> {question/approval id: value}
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.waiters: dict[str, tuple[str, asyncio.Future[str]]] = {}  # run -> (id, answer)
 
@@ -97,12 +118,12 @@ class Runner:
     # ---- steps ----
 
     @asynccontextmanager
-    async def step(self, ctx: Ctx, state: str, agent: str | None = None):  # type: ignore[no-untyped-def]
+    async def step(self, ctx: Ctx, state: str, agent: str | None = None):  # type: ignore[no-untyped-def,unused-ignore]
         """One state transition: budget check, commit, event, trace, timing."""
         ctx.step_id += 1
         ctx.spent["steps"] += 1
-        if ctx.spent["steps"] > self.budgets["per_run"]["max_steps"]:
-            raise RunStopped("STOPPED_BUDGET", "the run used up its step budget")
+        if ctx.spent["steps"] > self._limit(ctx, "max_steps"):
+            await self._ask_to_continue(ctx, "steps")
         sid, started = ctx.step_id, time.perf_counter()
         await self.store.update_run(ctx.run_id, state=state, spent=ctx.spent)
         await self.store.step(ctx.run_id, sid, state, agent, "running")
@@ -125,18 +146,48 @@ class Runner:
                     kind="decision", tool=state, latency_ms=elapsed * 1000,
                     error=None if status == "ok" else "step failed", ts=datetime.now(UTC)))
 
+    def _limit(self, ctx: Ctx, key: str) -> float:
+        return float(self.budgets["per_run"][key]) * (1 + ctx.extensions)
+
+    async def _ask_to_continue(self, ctx: Ctx, what: str) -> None:
+        """Over budget: stop and ask (CLAUDE.md §1.10). Approve adds one more budget; decline,
+        or no answer, ends the run in STOPPED_BUDGET."""
+        if ctx.extensions >= self.max_extensions:
+            raise RunStopped("STOPPED_BUDGET", f"the run used up its {what} budget")
+        top = ctx.top  # the user is waiting on the run they started, not on a child
+        pending = {"id": f"{top.run_id}-b{ctx.extensions + 1}", "action": "continue_over_budget",
+                   "reason": f"the run reached its {what} budget", "spent": dict(ctx.spent),
+                   "estimate": {"pages": 0, "tokens": 0, "usd": 0.0}, "remaining": {}}
+        decision = await self.wait_for(top, "WAIT_APPROVAL", "pending_approval", pending,
+                                       "approval")
+        if decision != "approve":
+            raise RunStopped("STOPPED_BUDGET", f"stopped at the {what} budget at your request")
+        ctx.extensions += 1
+
     async def charge(self, ctx: Ctx, tokens: float = 0, usd: float = 0.0,
                      pages: float = 0) -> None:
         ctx.spent["tokens"] += tokens
         ctx.spent["usd"] = round(ctx.spent["usd"] + usd, 6)
         ctx.spent["pages"] += pages
-        per = self.budgets["per_run"]
         # The live panel shows spend against the budget as it grows (U3).
         await self.store.emit(ctx.run_id, "cost", {
-            "spent_usd": ctx.spent["usd"], "budget_usd": per["max_cost_usd"],
+            "spent_usd": ctx.spent["usd"], "budget_usd": self._limit(ctx, "max_cost_usd"),
             "tokens": ctx.spent["tokens"], "pages": ctx.spent["pages"]})
-        if ctx.spent["tokens"] > per["max_tokens"] or ctx.spent["usd"] > per["max_cost_usd"]:
-            raise RunStopped("STOPPED_BUDGET", "the run used up its token or cost budget")
+        while (ctx.spent["tokens"] > self._limit(ctx, "max_tokens")
+               or ctx.spent["usd"] > self._limit(ctx, "max_cost_usd")):
+            await self._ask_to_continue(ctx, "token or cost")
+
+    async def charge_usage(self, ctx: Ctx, usage: Any) -> None:
+        """Add the tokens and cost a downstream response reports as `usage` (M9, M10, M8, M12).
+        A missing or malformed block costs nothing; it never breaks the run."""
+        if not isinstance(usage, dict):
+            return
+        try:
+            tokens, usd = float(usage.get("tokens") or 0), float(usage.get("usd") or 0)
+        except (TypeError, ValueError):
+            return
+        if tokens > 0 or usd > 0:
+            await self.charge(ctx, tokens=tokens, usd=usd)
 
     # ---- pausing for the user (U4, U5) ----
 
@@ -149,17 +200,28 @@ class Runner:
         await self.store.update_run(ctx.run_id, state=state, **{pending_field: pending})
         await self.store.emit(ctx.run_id, event, pending)
         try:
-            return await asyncio.wait_for(fut, WAIT_TIMEOUT_S)
+            value = await asyncio.wait_for(fut, self.wait_timeout_s)
+            self._remember(ctx.run_id, pending["id"], value)
+            return value
         except TimeoutError as exc:
             raise RunStopped("FAILED", "no answer in 15 minutes; run it again") from exc
         finally:
             self.waiters.pop(ctx.run_id, None)
             await self.store.update_run(ctx.run_id, **{pending_field: None})
 
+    def _remember(self, run_id: str, pending_id: str, value: str) -> None:
+        self.answered.setdefault(run_id, {})[pending_id] = value
+        while len(self.answered) > 500:  # bounded: forget the oldest run
+            self.answered.pop(next(iter(self.answered)))
+
     def resume(self, run_id: str, pending_id: str, value: str) -> bool:
-        """False (HTTP 409) when the run isn't waiting for exactly this question/approval."""
+        """False (HTTP 409) when the run isn't waiting for exactly this question/approval.
+        An exact repeat of an answer already taken is accepted again (the gateway retries)."""
+        if self.answered.get(run_id, {}).get(pending_id) == value:
+            return True
         waiting = self.waiters.get(run_id)
         if waiting is None or waiting[0] != pending_id or waiting[1].done():
             return False
         waiting[1].set_result(value)
+        self._remember(run_id, pending_id, value)
         return True

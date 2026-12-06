@@ -49,6 +49,7 @@ class FakeStore:
         self.verdicts: list[tuple[str, int, dict[str, Any]]] = []
         self.struct: dict[tuple[str, int], dict[str, Any]] = {}
         self.generated: list[tuple[str, str, str, str]] = []
+        self.changed = asyncio.Event()  # set on every emitted event; tests wait on it, not sleep
 
     async def ping(self) -> None: ...
 
@@ -80,6 +81,7 @@ class FakeStore:
 
     async def emit(self, run_id: str, event: str, data: dict[str, Any]) -> None:
         self.events.append((run_id, event, data))
+        self.changed.set()
 
     async def fail_in_flight(self, reason: str) -> list[str]:
         return []
@@ -112,6 +114,7 @@ class Net:
         self.check_supported = True
         self.rounds: list[list[str]] = [["Alpha", "Beta"]]  # idea titles per /ideate call
         self.attacks: dict[str, list[dict[str, Any]]] = {}
+        self.usage: dict[str, Any] | None = None  # reported by scorers, agents and the checker
         self.objections = [{"objection_id": "o1", "dimension": "demand_pain",
                             "claim": "only forum posts", "evidence_ids": [E[0]]}]
 
@@ -130,7 +133,10 @@ class Net:
         if name == "risk":
             extras = {"risk_flags": [{"flag": "legal", "evidence_ids": [E[0], "card_ffffffff#c9"],
                                       "note": "n"}]}
-        return {"scores": scores, "extras": extras, "evidence_ids": [E[0], E[1]]}
+        out = {"scores": scores, "extras": extras, "evidence_ids": [E[0], E[1]]}
+        if self.usage:
+            out["usage"] = self.usage
+        return out
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         host, path = req.url.host, req.url.path
@@ -162,10 +168,13 @@ class Net:
             return httpx.Response(200, json=self.gate)
         if host == "critic":
             cid = body["claims"][0]["id"]
-            return httpx.Response(200, json={"results": [{
+            out = {"results": [{
                 "id": cid, "supported": self.check_supported,
                 "verdict": "supported" if self.check_supported else "unsupported",
-                "reason": "r", "valid_ids": body["claims"][0]["evidence_ids"]}]})
+                "reason": "r", "valid_ids": body["claims"][0]["evidence_ids"]}]}
+            if self.usage:
+                out["usage"] = self.usage
+            return httpx.Response(200, json=out)
         if host == "scouts":
             return httpx.Response(200, json={"max_pages": 6, "results": []})
         if host == "analyst" and path == "/niches":
@@ -174,18 +183,24 @@ class Net:
             return httpx.Response(200, json={"items": [
                 {"id": 1, "title": "booking is painful", "evidence_ids": [E[0], E[1]]}]})
         if host == "agents" and path == "/ideate":
-            return httpx.Response(200, json=self.ideate(body))
+            return httpx.Response(200, json=self.metered(self.ideate(body)))
         if host == "agents" and path == "/gaps":
-            return httpx.Response(200, json={"results": [
+            return httpx.Response(200, json=self.metered({"results": [
                 {"idea_id": i["id"], "added_gaps": [], "missing_features": []}
-                for i in body["ideas"]]})
+                for i in body["ideas"]]}))
         if host == "agents" and "ideas" in body:
-            return httpx.Response(200, json={"results": [
+            return httpx.Response(200, json=self.metered({"results": [
                 {"idea_id": i["id"], "objections": self.attacks.get(i["title"], [])}
-                for i in body["ideas"]]})
+                for i in body["ideas"]]}))
         if host == "agents":
-            return httpx.Response(200, json={"objections": self.objections})
+            out = {"objections": self.objections}
+            if self.usage:
+                out["usage"] = self.usage
+            return httpx.Response(200, json=out)
         raise AssertionError(f"unexpected call {host}{path}")
+
+    def metered(self, out: dict[str, Any]) -> dict[str, Any]:
+        return {**out, "usage": self.usage} if self.usage else out
 
     def ideate(self, body: dict[str, Any]) -> dict[str, Any]:
         titles = self.rounds.pop(0) if len(self.rounds) > 1 else self.rounds[0]

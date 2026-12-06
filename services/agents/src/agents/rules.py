@@ -53,6 +53,15 @@ def same_user(a: str, b: str | None) -> bool:
     return bool(wa and wb) and len(wa & wb) / min(len(wa), len(wb)) >= 0.5
 
 
+def is_copy(cosine: float, idea_user: str, product_customer: str | None,
+            dup: float, without_customer: float) -> bool:
+    """A renamed copy (G§12): very close to an existing product and aimed at the same people.
+    Most product cards have no customer on record, so without one the cosine must be higher."""
+    if words(product_customer or ""):
+        return cosine >= dup and same_user(idea_user, product_customer)
+    return cosine >= max(dup, without_customer)
+
+
 def too_big(effort_hours: float, available_hours: float, slack: float) -> bool:
     """More than `slack` x the hours the team has (M8 design §3)."""
     return effort_hours > available_hours * slack

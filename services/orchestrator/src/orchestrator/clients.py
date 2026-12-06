@@ -77,11 +77,13 @@ class Upstreams:
         return out
 
     # M12
-    async def check(self, claims: list[dict[str, Any]], run_id: str) -> list[dict[str, Any]]:
+    async def check(self, claims: list[dict[str, Any]],
+                    run_id: str) -> tuple[list[dict[str, Any]], Any]:
+        """(results, usage): usage is what the claim checks spent, to be charged to the run."""
         data = await self._post("critic", "/check", {"claims": claims, "run_id": run_id},
                                 timeout="llm", run_id=run_id)
         results: list[dict[str, Any]] = data["results"]
-        return results
+        return results, data.get("usage")
 
     async def budget_gate(self, run_id: str, action: str, estimate: dict[str, float],
                           spent: dict[str, float]) -> dict[str, Any]:

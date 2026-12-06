@@ -21,7 +21,8 @@ EVIDENCE = [{"id": E1, "source": "hackernews", "quote": "booking lab gear is pai
 def settings() -> Settings:
     return Settings(kb_url="http://kb", tools_url="http://tools", prompts_dir=REPO / "prompts",
                     effort_config=REPO / "config" / "effort.yaml", agent_model="m",
-                    timeout_s=5.0, max_ideas=6, dup_similarity=0.85, effort_slack=1.2)
+                    timeout_s=5.0, max_ideas=6, dup_similarity=0.85, effort_slack=1.2,
+                    fallback_model="openai/gpt-oss-20b")
 
 
 class Net:

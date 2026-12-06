@@ -75,7 +75,10 @@ class PgStore:
             sets.append("finished_at = now()")
         args.append(run_id)
         async with self.pool.connection() as conn:
-            await conn.execute(f"UPDATE runs SET {', '.join(sets)} WHERE id = %s", args)
+            # A finished run stays finished: a late write from an old task can't reopen it.
+            await conn.execute(
+                f"UPDATE runs SET {', '.join(sets)} WHERE id = %s "
+                f"AND state NOT IN ('DONE', 'FAILED', 'STOPPED_BUDGET')", args)
 
     async def step(self, run_id: str, step_id: int, state: str, agent: str | None,
                    status: str) -> None:
@@ -171,4 +174,7 @@ class PgStore:
                    WHERE kind IN ('validate', 'challenge', 'whatif', 'discover')
                      AND state NOT IN ('DONE', 'FAILED', 'STOPPED_BUDGET')
                    RETURNING id""", (Jsonb({"error": reason}),))
-            return [r["id"] for r in await cur.fetchall()]
+            ids = [r["id"] for r in await cur.fetchall()]
+        for run_id in ids:  # an open event stream must end, or the user's page waits forever
+            await self.emit(run_id, "error", {"state": "FAILED", "message": reason})
+        return ids
