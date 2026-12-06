@@ -1,8 +1,8 @@
 """Scorer prompt format (G§6.1), shared by training and serving.
 
-The M10 scorer must build its prompt with `build_messages` from this file (M10 design §4), so
-the model sees exactly the format it was trained on. TODO(M10): move into `libs/` once the
-scorer service exists and import it from both places.
+The M10 scorer must build its prompt exactly like `build_messages` here (M10 design §4), so
+the model sees the format it was trained on. `services/scorer/src/scorer/prompt.py` is a copy
+(the image can't import from jobs/); `services/scorer/tests/test_score.py` fails if they drift.
 
 Raw example (one JSON object per line):
   {"idea_id", "dimension", "rubric_version",

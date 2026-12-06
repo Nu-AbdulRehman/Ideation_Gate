@@ -1,0 +1,8 @@
+# M8 agents tunables (CLAUDE.md §3). Models come from config/models.yaml.
+max_ideas: 6                  # ideas kept per round (M8 design §3)
+max_objections: 3             # objections per idea or challenge
+dup_similarity: 0.85          # "renamed copy": cosine to an existing product ...
+copy_without_customer: 0.92   # ... or, when that product has no customer on record, this higher cosine
+effort_slack: 1.2             # an idea may need up to this many times the team's hours
+# Prompt version per agent (CLAUDE.md §1.12): a new version is a new file plus a change here.
+prompts: { ideator: ideator@v2, gap_analyst: gap_analyst@v1, skeptic: skeptic@v1 }  # v2: #81

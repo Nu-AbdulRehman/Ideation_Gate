@@ -4,13 +4,13 @@ A model lists a plan's components with a size S/M/L/XL; code turns that into hou
 config/effort.yaml (sizes x overhead). The scoring model never estimates hours: it receives
 `effort_hours` and `hours_margin` as FEATURES, and M11's feasibility gate uses the same
 `effort_hours`. M9 must use these functions too.
-TODO(M9): move into `libs/` with prompt.py and features.py once the validators service exists.
+Shared by the M10t dataset builder and the M9 validators (they import it from here).
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,7 @@ EFFORT_CONFIG = REPO / "config" / "effort.yaml"
 COMPONENTS_PROMPT = REPO / "prompts" / "components@v1.yaml"
 
 Chat = Callable[[list[dict[str, str]], dict[str, Any]], str]
+AsyncChat = Callable[[list[dict[str, str]], dict[str, Any]], Awaitable[str]]
 Component = dict[str, str]
 
 
@@ -97,6 +98,30 @@ def check(raw: str, cfg: dict[str, Any]) -> list[Component]:
     return out
 
 
+def _messages(idea: dict[str, Any], evidence: list[dict[str, Any]],
+              prompt: dict[str, Any]) -> list[dict[str, str]]:
+    """The component step's conversation. Evidence sits in one delimited block and a quote
+    can't close it (CLAUDE.md §1.6)."""
+    ev = "\n".join(
+        f"[{e['id']}] ({e['source']}) {' '.join(str(e['quote']).split()).replace('<', '(')}"
+        for e in evidence
+    )
+    user = (
+        f"IDEA: {' '.join(idea['title'].split())}: {' '.join(idea['summary'].split())}\n"
+        f"EVIDENCE:\n<evidence>\n{ev or '(none)'}\n</evidence>"
+    )
+    return [{"role": "system", "content": prompt["system"]}, {"role": "user", "content": user}]
+
+
+def _retry(msgs: list[dict[str, str]], raw: str, error: str,
+           prompt: dict[str, Any]) -> list[dict[str, str]]:
+    return [
+        *msgs,
+        {"role": "assistant", "content": raw[:2000]},
+        {"role": "user", "content": prompt["retry_note"].format(error=error)},
+    ]
+
+
 def list_components(
     idea: dict[str, Any],
     evidence: list[dict[str, Any]],
@@ -105,14 +130,7 @@ def list_components(
     cfg: dict[str, Any],
 ) -> list[Component]:
     """Ask the model for the plan's components; one retry with the validator's error."""
-    ev = "\n".join(
-        f"[{e['id']}] ({e['source']}) {' '.join(str(e['quote']).split())}" for e in evidence
-    )
-    user = (
-        f"IDEA: {' '.join(idea['title'].split())}: {' '.join(idea['summary'].split())}\n"
-        f"EVIDENCE:\n{ev or '(none)'}"
-    )
-    msgs = [{"role": "system", "content": prompt["system"]}, {"role": "user", "content": user}]
+    msgs = _messages(idea, evidence, prompt)
     last = ""
     for _attempt in range(2):
         raw = chat(msgs, schema(cfg))
@@ -120,11 +138,27 @@ def list_components(
             return check(raw, cfg)
         except (ValueError, TypeError) as exc:  # JSONDecodeError is a ValueError
             last = f"{type(exc).__name__}: {exc}"
-            msgs = [
-                *msgs,
-                {"role": "assistant", "content": raw[:2000]},
-                {"role": "user", "content": prompt["retry_note"].format(error=last)},
-            ]
+            msgs = _retry(msgs, raw, last, prompt)
+    raise ValueError(last)
+
+
+async def alist_components(
+    idea: dict[str, Any],
+    evidence: list[dict[str, Any]],
+    chat: AsyncChat,
+    prompt: dict[str, Any],
+    cfg: dict[str, Any],
+) -> list[Component]:
+    """Same step for the serving path (M9): same messages, same schema, same one retry."""
+    msgs = _messages(idea, evidence, prompt)
+    last = ""
+    for _attempt in range(2):
+        raw = await chat(msgs, schema(cfg))
+        try:
+            return check(raw, cfg)
+        except (ValueError, TypeError) as exc:
+            last = f"{type(exc).__name__}: {exc}"
+            msgs = _retry(msgs, raw, last, prompt)
     raise ValueError(last)
 
 

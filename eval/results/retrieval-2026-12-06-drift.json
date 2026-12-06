@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-06",
+  "variant": "hybrid_rerank",
+  "kb_cards": 13146,
+  "cards_added_after_judging": 1614,
+  "unjudged_cards_in_live_top10": "24 of 190",
+  "reference_fullkb_2026_12_05": {"recall@5": 0.2213, "recall@10": 0.249, "mrr@10": 0.5333, "ndcg@10": 0.3493},
+  "live": {"recall@5": 0.2146, "recall@10": 0.2368, "mrr@10": 0.5292, "ndcg@10": 0.3194},
+  "live_minus_unjudged_cards": {"recall@5": 0.2174, "recall@10": 0.2395, "mrr@10": 0.5417, "ndcg@10": 0.3372},
+  "method": "Same 20 hand-written queries and official metrics.py. 'minus unjudged' drops cards fetched after 2026-12-05 18:00 (never judged) from a top-50 ranking and keeps the first 10.",
+  "ci_gate": "Unaffected: the gate runs on the frozen sample (eval/retrieval/sample.jsonl.gz) against eval/baselines/retrieval.json (ndcg@10 0.6958)."
+}

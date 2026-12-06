@@ -2,12 +2,15 @@
 **
 !libs/contracts/**
 !libs/common/**
+!libs/scoring/**
 !libs/pyproject.toml
 !services/**
 !jobs/**
 !config/**
 !rubrics/**
 !prompts/**
+!eval/labelled/**
+!eval/baselines/**
 **/tests/**
 **/__pycache__/**
 **/*.pyc

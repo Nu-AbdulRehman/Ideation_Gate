@@ -1,0 +1,50 @@
+# Jenkins configuration as code (G§8.2). Every secret is a file under /run/secrets that
+# infra/jenkins/run.sh mounts; JCasC resolves ${NAME} from there. Nothing here is a value.
+jenkins:
+  systemMessage: "Idea Gate delivery: builds merged main, pushes to GHCR, deploys to the dev cluster."
+  numExecutors: 1
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: ghcr-token
+              username: "${GHCR_USER}"
+              password: "${GHCR_TOKEN}"
+              description: "GHCR push (PAT with write:packages)"
+          - file:
+              scope: GLOBAL
+              id: kubeconfig-dev
+              fileName: kubeconfig
+              secretBytes: "${KUBECONFIG_B64}"   # already base64: secretBytes takes the encoded form
+              description: "dev cluster kubeconfig"
+unclassified:
+  location:
+    url: "http://localhost:8081/"
+jobs:
+  - script: >
+      pipelineJob('idea-gate') {
+        description('Delivery pipeline: Jenkinsfile in the repo, polls main every 2 minutes.')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('https://github.com/Nu-AbdulRehman/Ideation_Gate.git') }
+                // main by default; JOB_BRANCH lets a dry run use a branch before the release.
+                branch(System.getenv('JOB_BRANCH') ?: '*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }

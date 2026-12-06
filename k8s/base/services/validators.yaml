@@ -1,0 +1,41 @@
+# M9 Validation agents: POST /score/{demand,compdiff,feasibility,risk}. Pulls evidence from kb,
+# numbers from analyst, judgment from scorer (M10), and the component plan from tools /llm.
+apiVersion: v1
+kind: Service
+metadata: { name: validators, labels: { app: validators } }
+spec:
+  selector: { app: validators }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: validators, labels: { app: validators } }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: validators } }
+  template:
+    metadata: { labels: { app: validators } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      containers:
+        - name: validators
+          image: ideagate/validators:unset
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/ideagate, readOnly: true }
+          startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5, failureThreshold: 24 }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
+          # Measured 2026-12-06 (docs/report/resources.md, measurement 5): idle 1m / 39Mi; 40 /score/demand at 4 in parallel (real kb and analyst) peaked at 10m / 41Mi.
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 192Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: config, configMap: { name: ideagate-config } }

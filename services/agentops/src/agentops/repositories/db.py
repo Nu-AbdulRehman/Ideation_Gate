@@ -73,15 +73,27 @@ class Db:
             for row in rows:
                 await conn.execute(UPSERT, row)
 
+    async def _status_sql(self, conn: Any) -> tuple[str, str]:
+        """A run's status: M2's `runs.state` when the gateway's table is there (M3 records the
+        end state there, not in a trace), else what the traces said."""
+        cur = await conn.execute("SELECT to_regclass('runs') IS NOT NULL")
+        row = await cur.fetchone()
+        if row and row[0]:
+            return ("FROM traces_index t LEFT JOIN runs r ON r.id = t.run_id",
+                    "COALESCE(lower(r.state), t.status)")
+        return ("FROM traces_index t", "t.status")
+
     async def runs_by_status(self) -> dict[str, int]:
         async with self.pool.connection() as conn:
-            cur = await conn.execute("SELECT status, count(*) FROM traces_index GROUP BY status")
+            src, status = await self._status_sql(conn)
+            cur = await conn.execute(f"SELECT {status}, count(*) {src} GROUP BY 1")
             return {s: int(n) for s, n in await cur.fetchall()}
 
     async def mean_cost_done(self) -> tuple[float | None, int]:
         async with self.pool.connection() as conn:
+            src, status = await self._status_sql(conn)
             cur = await conn.execute(
-                "SELECT avg(cost_usd), count(*) FROM traces_index WHERE status = 'done'")
+                f"SELECT avg(t.cost_usd), count(*) {src} WHERE {status} = 'done'")
             row = await cur.fetchone()
         avg, n = row if row else (None, 0)
         return (float(avg) if avg is not None else None), int(n)

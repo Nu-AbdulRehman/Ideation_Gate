@@ -23,7 +23,8 @@ for df in services/*/Dockerfile jobs/*/Dockerfile; do
   dir="$(dirname "$df")"; name="$(basename "$dir")"
   if [ -n "$ONLY" ] && [[ ",$ONLY," != *",$name,"* ]]; then continue; fi
   echo "::group::build $name"
-  if grep -q '^COPY libs' "$df"; then ctx="."; else ctx="$dir"; fi
+  # Root context when the Dockerfile copies repo-root paths (decision 0003), else its own dir.
+  if grep -qE '^COPY (libs|services|jobs|config|rubrics|prompts|eval)/' "$df"; then ctx="."; else ctx="$dir"; fi
   docker build -f "$df" -t "$name:$TAG" "$ctx"
   echo "::endgroup::"
   if [ "$SCAN" = 1 ]; then

@@ -23,7 +23,7 @@ curl localhost:8080/api/health
 ```
 
 `scripts/netpol_test.sh` shows that only the M5 tools pod reaches the internet.
-Images from GHCR instead of local builds: `scripts/deploy.sh demo <sha> ghcr.io/nu-abdulrehman/`.
+Images from GHCR instead of local builds: `scripts/deploy.sh demo <sha> ghcr.io/mth99910/` (the account Jenkins pushes with).
 
 ## Local development (docker-compose)
 

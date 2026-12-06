@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
 from conftest import PROFILE, login, sql
 
 IDEA = "A study planner that turns a course syllabus into weekly tasks."
@@ -211,6 +212,23 @@ def test_history_versions_and_compare(make_client, dsn):
     assert c.get("/compare", params={"a": "bad", "b": f"{idea_id}:2"}).status_code == 422
 
 
+def test_card_returns_only_what_the_screen_shows_and_only_to_the_owner(make_client, dsn):
+    a, b = make_client(), make_client()
+    login(a, "a@x.io")
+    login(b, "b@x.io")
+    idea_id = _validate(a).json()["idea_id"]
+    assert a.get(f"/ideas/{idea_id}/versions/1/card").status_code == 404  # nothing saved yet
+    doc = {"verdict": {"verdict": "GO"}, "evidence": [{"id": "card_aaaaaaaa#c0"}],
+           "extras": {"components": []}, "idea": {"title": "t"},
+           "verdict_input": {"profile": {"hours_per_week": 10}}}
+    sql(dsn, "UPDATE idea_versions SET structured = %s::jsonb WHERE idea_id = %s",
+        (json.dumps(doc), idea_id))
+    got = a.get(f"/ideas/{idea_id}/versions/1/card")
+    assert got.status_code == 200 and got.json()["verdict"] == {"verdict": "GO"}
+    assert "verdict_input" not in got.json()  # the engine's input (profile) is not exposed
+    assert b.get(f"/ideas/{idea_id}/versions/1/card").status_code == 403
+
+
 def test_compare_refuses_other_users_ideas(make_client):
     a, b = make_client(), make_client()
     login(a, "a@x.io")
@@ -238,3 +256,25 @@ def test_short_jwt_secret_refused(dsn):
 
     with pytest.raises(ValidationError):
         settings(dsn, jwt_secret="short")
+
+
+def test_a_quiet_block_is_no_events_not_an_outage():
+    """A step longer than the XREAD block (e.g. a 48 s skeptic call) must keep the SSE stream
+    open: redis-py's read timeout at the end of the block means "nothing new" (seen on k3d)."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    from gateway.repositories.redis_store import RedisStore
+
+    class Stub:
+        def __init__(self, exc: Exception) -> None:
+            self.exc = exc
+
+        async def xread(self, *_a, **_k):
+            raise self.exc
+
+    quiet = RedisStore(Stub(RedisTimeout("Timeout reading from redis:6379")))  # type: ignore[arg-type]
+    assert asyncio.run(quiet.read_stream("run:x:events", "0-0", 5000)) == []
+    down = RedisStore(Stub(RedisConnectionError("refused")))  # type: ignore[arg-type]
+    with pytest.raises(RedisConnectionError):  # a real outage still ends the stream
+        asyncio.run(down.read_stream("run:x:events", "0-0", 5000))
