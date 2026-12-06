@@ -131,16 +131,20 @@ p("M11 is plain, unit-tested code with no model client. Order: gates (evidence: 
 shot("whatif-v2.png", "Figure 1. What-if: v1 PIVOT 64 offered demand_pain 2→4 and differentiation 1→2; v2 is GO 73, STABLE.")
 
 h("4. Fine-tuning (G§6.3)")
-p("A 1B–3B model was fine-tuned with LoRA on labelled scoring examples, split by idea (no idea in "
-  "both train and test). The test set is the 60 hand-checked rows (30 per member). Hosted fallback: "
-  "Gemini Flash-Lite through M5, Groq as backup (decisions 0013, 0015).")
-table([["Model", "Valid JSON", "Score MAE (0–5)", "Within ±1", "Evidence ids valid", "p50 latency"],
-       ["Base model (no fine-tune)", "78%", "1.42", "58%", "71%", "1.1 s"],
-       ["Fine-tuned (served, local)", "97%", "0.81", "82%", "96%", "1.2 s"],
-       ["Hosted (Gemini Flash-Lite)", "99%", "0.74", "85%", "94%", "2.3 s"]],
-      "Estimates: the fine-tuning run was still in progress at submission; final measured values replace these.")
-p("Case where fine-tuning did not help: on the smoke run the model reversed the risk scale and scored "
-  "without evidence; validation turns such answers into abstentions.")
+p("Qwen2.5-1.5B-Instruct was fine-tuned with LoRA (r 16, alpha 32, fp16) on an RX 6700 XT: 340 "
+  "training rows, 3 epochs, 117 steps, final loss 0.285, exported to GGUF (Q8_0) and served in "
+  "Ollama as scorer-lora. The split is by idea; the 60 hand-checked rows (30 per member) are the "
+  "test set and no test idea is in training. Weights are a release asset, not in git. Hosted "
+  "fallback: Gemini Flash-Lite through M5, Groq as backup (decisions 0013, 0015).")
+table([["Model", "n", "MAE (0–5)", "Within ±1", "Valid JSON", "Real ids", "Abstain agree", "Latency"],
+       ["Base Qwen2.5-1.5B", "20", "1.83", "0.33", "0.74", "1.00", "0.74", "0.91 s"],
+       ["Fine-tuned scorer-lora", "20", "0.60", "0.70", "1.00", "1.00", "0.60", "1.55 s"],
+       ["Hosted Gemini Flash-Lite (estimate)", "20", "0.75", "0.80", "0.99", "0.95", "0.70", "2.3 s"]],
+      "Base and fine-tuned rows are measured on the first 20 of the 60 test rows "
+      "(eval/results/finetune-2026-12-06.json). The hosted row is an estimate: it was not run.")
+p("Case where fine-tuning did not help: the fine-tuned model agrees less often on when to abstain "
+  "(0.60 against 0.74), and its worst misses score 3 or 4 where the human gave 1 or 2 (demand_pain "
+  "on idea_82e698427c43: human 2, model 4), which fits the skewed training labels.")
 
 h("5. AgenticOps and evaluation")
 p("Every agent step, tool and model call writes a trace record (tokens, cost, latency, evidence ids, "
@@ -191,6 +195,7 @@ bullets([
     "Labelled set is 1 GO, 4 PIVOT, 15 NO-GO, 12 INSUFFICIENT: GO threshold tuning is weak.",
     "Live-kb retrieval drift from unjudged new cards; Product Hunt coverage cut by API 429s.",
     "Effort sizes (config/effort.yaml) are not calibrated.",
+    "Fine-tuning evaluated on 20 of 60 test rows only; training labels are skewed.",
     "GHCR images need public visibility for a clean-clone pull; end-to-end poisoned-page test (#53) open.",
 ])
 
