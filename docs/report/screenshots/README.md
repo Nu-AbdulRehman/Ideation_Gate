@@ -23,9 +23,11 @@ One line of caption per image. The cluster images are real terminal output, capt
 | `run-trace.png` | M13 trace of a Challenge run: one tree per run id with agent, kind, model (`gemini-3.5-flash-lite`), provider, tokens, latency and the cited evidence ids. |
 | `drift-latest-report.png` | M13 drift report after ingestion: freshness per source, niche coverage (20 niches, none under 10 cards) and the verdict distribution (PSI needs two full windows). |
 
-Still to add (retake after the fixes in #78, #80, #82 and #81 are deployed):
-- `discover-results-ui.png`: the current shot shows one idea and $0.0000, both since fixed or tracked (#80 cost, #81 idea count).
-- `devOps-dashboard.png`: the current shot shows every run as "running" (fixed in #82).
-- **What-if version 2:** needs a verdict that offers "what would make this GO".
+| `discover-results-ui.png` | U3/U4: a Discover run streamed live (critic, prune, validate steps with cost) and its ranked result with the verdict chip and a link to the idea's card. |
+| `devOps-dashboard.png` | M13 dashboard: cost per verdict, cache hit rate, scorer and agent fallback rates, blocked injections, latency per agent (p50/p95), approvals and runs by status. Taken before #82, so every run still shows as "running". |
+
+| `whatif-v2.png` | U6 what-if: v1 of `idea_1fe8fac06461d772` was PIVOT 64 and offered "raise demand_pain 2 → 4 and differentiation 1 → 2 → stable GO 73". v2, re-run from v1, is GO 73, STABLE, confidence 0.88, every gate passing, with evidence-cited scores and engine m11@v1. |
+
+Still to add:
 - A green and a failing Jenkins run (Member 2).
 - The fine-tuning comparison table (Member 2).
