@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from conftest import PROFILE, E, item, request, settings
 from fastapi.testclient import TestClient
 from validators.main import create_app
@@ -210,20 +211,26 @@ def test_component_step_sends_the_real_schema_and_delimits_the_evidence(client, 
     assert "<evidence>" in user and user.count("</evidence>") == 1  # a quote can't close it
 
 
-def test_a_request_that_runs_past_the_deadline_is_a_502_naming_the_deadline(fakes):
+def test_a_request_that_runs_past_the_deadline_abstains_and_says_why(fakes):
     import asyncio
 
     import httpx
 
-    async def slow(req: httpx.Request) -> httpx.Response:
-        await asyncio.sleep(0.3)
+    never = asyncio.Event()  # nothing sets it: the upstream call hangs without a sleep
+
+    async def hang(req: httpx.Request) -> httpx.Response:
+        await never.wait()
         return fakes(req)
 
     s = settings()
     s = type(s)(**{**s.__dict__, "deadline_s": 0.05})
-    c = TestClient(create_app(s, httpx.AsyncClient(transport=httpx.MockTransport(slow))))
-    r = post(c, "demand")
-    assert r.status_code == 502 and r.json()["dependency"] == "deadline"
+    c = TestClient(create_app(s, httpx.AsyncClient(transport=httpx.MockTransport(hang))))
+    r = post(c, "compdiff")
+    assert r.status_code == 200
+    body = r.json()
+    assert [x["dimension"] for x in body["scores"]] == ["competition", "differentiation"]
+    assert all(x["score"] is None and "deadline" in x["reason"] for x in body["scores"])
+    assert body["extras"] == {"deadline_passed": True}
 
 
 def test_the_duplicate_line_is_read_from_the_analyst_config():
@@ -244,3 +251,36 @@ def test_usage_adds_up_the_scorer_fallback_and_the_component_step(client, fakes)
     assert post(client, "demand").json()["usage"] == {"tokens": 10.0, "usd": 0.001}
     fakes.scorer_answer = lambda body: {**base(body), "usage": {"tokens": "lots"}}
     assert post(client, "demand").status_code == 200  # a garbled block costs nothing
+
+
+@pytest.mark.parametrize("text,flag", [
+    ("Fatal error: cannot allocate memory", "safety"),
+    ("uses unsafe Rust blocks", "safety"),
+    ("GDPR-compliant analytics", "legal"),
+    ("HIPAA compliant storage", "legal"),
+    ("a limited liability company", "legal"),
+    ("a scrapbook app", "platform_tos"),
+    ("a GPS module for drones", "privacy"),
+])
+def test_ordinary_developer_and_compliance_text_does_not_flag(client, fakes, text, flag):
+    fakes.search_items["default"] = [item(E[0], "github", text)]
+    flags = {f["flag"] for f in post(client, "risk").json()["extras"]["risk_flags"]}
+    assert flag not in flags
+
+
+@pytest.mark.parametrize("text,flag", [
+    ("the app violates GDPR and got a GDPR fine", "legal"),
+    ("a HIPAA violation cost them", "legal"),
+    ("a fatal accident with the device", "safety"),
+    ("unsafe for children", "safety"),
+])
+def test_violation_and_harm_phrases_still_flag(client, fakes, text, flag):
+    fakes.search_items["default"] = [item(E[0], "reddit", text)]
+    flags = {f["flag"] for f in post(client, "risk").json()["extras"]["risk_flags"]}
+    assert flag in flags
+
+
+def test_a_bad_analyst_number_is_an_upstream_error_not_a_feature(client, fakes):
+    fakes.analyst["trend_growth"] = "fast"
+    r = post(client, "demand")  # the analyst is treated as down: still scored
+    assert r.status_code == 200
