@@ -39,3 +39,14 @@ the hybrid-search decision record).
 `run_eval.py --write-baseline` writes `eval/baselines/retrieval.json` for the chosen
 variant. Commit it on its own with the reason. From then on the `retrieval-gate` CI job
 fails if a change drops the score below it.
+
+## 4. Live-kb drift (measured 2026-12-06, not a baseline change)
+
+The CI gate scores the **frozen sample**, so the scheduled scouts can't move it. On the live
+knowledge base, hybrid + rerank fell from nDCG@10 0.349 (11,532 cards) to 0.319 (13,146).
+Removing the 1,614 cards added after the queries were judged gives 0.337
+(`eval/results/retrieval-2026-12-06-drift.json`). So about 60 % of the drop comes from new cards
+nobody has judged: 24 of the 190 live top-10 results. Some of them may be relevant, but the
+queries can't credit them. The rest comes from cards whose text changed when they were
+fetched again. The baseline and the queries stay as they are (CLAUDE.md §1.14): judging the new
+cards by hand, then re-measuring, is the honest way to raise the live number.
