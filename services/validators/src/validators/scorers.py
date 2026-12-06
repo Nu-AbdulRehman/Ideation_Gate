@@ -50,7 +50,7 @@ def same_customer(idea_customer: str, product_customer: str | None) -> bool:
 class Validators:
     def __init__(self, up: Upstreams, effort_cfg: dict[str, Any], components_prompt: dict[str, Any],
                  rubric_version: int, search_k: int, agent_model: str,
-                 duplicate_cosine: float = 0.75) -> None:
+                 duplicate_cosine: float, deadline_s: float = 120.0) -> None:
         self.up = up
         self.effort = effort_cfg
         self.prompt = components_prompt
@@ -58,6 +58,7 @@ class Validators:
         self.k = search_k
         self.agent_model = agent_model
         self.duplicate_cosine = duplicate_cosine
+        self.deadline_s = deadline_s
 
     def rubric(self, dimension: str) -> str:
         return f"{dimension}@v{self.rv}"
@@ -124,7 +125,12 @@ class Validators:
     async def run(self, scorer: str, req: dict[str, Any]) -> dict[str, Any]:
         fn = {"demand": self.demand, "compdiff": self.compdiff,
               "feasibility": self.feasibility, "risk": self.risk}[scorer]
-        out: dict[str, Any] = await fn(req)
+        try:
+            async with asyncio.timeout(self.deadline_s):  # the whole request, not each call
+                out: dict[str, Any] = await fn(req)
+        except TimeoutError as exc:
+            UPSTREAM_ERRORS.labels("deadline").inc()
+            raise UpstreamError("deadline") from exc
         return out
 
     async def demand(self, req: dict[str, Any]) -> dict[str, Any]:
@@ -144,9 +150,9 @@ class Validators:
         scores = await asyncio.gather(*(
             self._score(d, idea, feats.compute(d, idea, evidence, analyst, req["profile"]),
                         evidence, run_id, step) for d in ("competition", "differentiation")))
-        near = analyst.get("nearest_product") or {}
+        near = analyst.get("nearest_product") or {}  # shape checked in the client
         dup = None
-        if near and float(near.get("cosine") or 0) >= self.duplicate_cosine:
+        if near and near["cosine"] >= self.duplicate_cosine:
             dup = {"product_name": near["name"], "card_id": near["card_id"],
                    "similarity": near["cosine"],
                    "same_customer": same_customer(req.get("customer", ""), near.get("customer"))}
@@ -155,28 +161,20 @@ class Validators:
 
     async def _components(self, idea: dict[str, str], evidence: list[dict[str, Any]],
                           run_id: str | None, step: int | None) -> list[dict[str, str]] | None:
-        """The plan's components (decision 0008): one model call, one retry, else None."""
-        ev = "\n".join(f"[{e['id']}] ({e['source']}) {' '.join(str(e['quote']).split())}"
-                       for e in evidence)
-        user = (f"IDEA: {' '.join(idea['title'].split())}: {' '.join(idea['summary'].split())}\n"
-                f"EVIDENCE:\n{ev or '(none)'}")
-        msgs = [{"role": "system", "content": self.prompt["system"]},
-                {"role": "user", "content": user}]
-        for _attempt in range(2):
-            try:
-                raw = await self.up.llm(msgs, self.agent_model, run_id, step,
-                                        {"type": "json_object"})
-            except UpstreamError as exc:
-                UPSTREAM_ERRORS.labels(exc.name).inc()
-                return None
-            try:
-                return comp.check(raw, self.effort)
-            except (ValueError, TypeError) as exc:
-                msgs = [*msgs, {"role": "assistant", "content": raw[:2000]},
-                        {"role": "user",
-                         "content": self.prompt["retry_note"].format(
-                             error=f"{type(exc).__name__}: {exc}")}]
-        return None
+        """The plan's components (decision 0008): the shared step, with its real schema."""
+
+        async def chat(msgs: list[dict[str, str]], fmt: dict[str, Any]) -> str:
+            return await self.up.llm(msgs, self.agent_model, run_id, step, fmt)
+
+        try:
+            plan: list[dict[str, str]] = list(
+                await comp.alist_components(idea, evidence, chat, self.prompt, self.effort))
+            return plan
+        except UpstreamError as exc:
+            UPSTREAM_ERRORS.labels(exc.name).inc()
+            return None
+        except (ValueError, TypeError):  # two unusable answers: no plan, no invented hours
+            return None
 
     async def feasibility(self, req: dict[str, Any]) -> dict[str, Any]:
         idea, profile = req["idea"], req["profile"]
@@ -204,8 +202,7 @@ class Validators:
         idea, run_id, step = req["idea"], req.get("run_id"), req.get("step_id")
         text = f"{idea['title']}. {idea['summary']}"
         evidence = await self._evidence(
-            [(f"{text} legal privacy regulation safety terms of service risk", None, self.k)],
-            run_id)
+            [(text, None, self.k)], run_id)
         f = feats.compute("risk", idea, evidence, {}, req["profile"])
         s = await self._score("risk", idea, f, evidence, run_id, step)
         return {"scores": [s], "extras": {"risk_flags": risk_flags(evidence)},
