@@ -136,7 +136,18 @@ def test_gemini_calls_queue_for_the_rate_up_to_the_provider_wait(make_client, up
     upstream.on(GEMINI, httpx.Response(200, json=OK))
     upstream.on(GROQ, httpx.Response(200, json=OK))
     c = make_client(provider="gemini", gemini_key="gem_test_SECRET")
-    assert _llm(c).json()["model"] == "gemini-3.5-flash-lite"  # takes the window's only slot
+    for _ in range(5):  # burst: 5 takes the window's slots
+        assert _llm(c).json()["model"] == "gemini-3.5-flash-lite"
     r = _llm(c)  # fake sleep: the window never opens, so the bounded wait runs out
-    assert 2.0 < sum(c.sleeps) <= 15.0
+    # the 20 s window opens later than the 15 s the call may wait (or the wait ran out): bounded
+    assert sum(c.sleeps) <= 15.0
     assert r.status_code == 200 and r.json()["model"] == "openai/gpt-oss-120b"  # then the backup
+
+
+def test_gemini_burst_lets_parallel_scorer_calls_through_at_once(make_client, upstream):
+    """burst: 5 at 15 rpm = 5 calls per 20 s window. The six scorer calls of one Validate start
+    together; five go straight through instead of one every 4 s."""
+    upstream.on(GEMINI, httpx.Response(200, json=OK))
+    c = make_client(provider="gemini", gemini_key="gem_test_SECRET", groq_key=None)
+    models = [_llm(c).json().get("model") for _ in range(5)]
+    assert models == ["gemini-3.5-flash-lite"] * 5 and c.sleeps == []

@@ -63,5 +63,8 @@ gemini:
       price_in: 0.30    # paid-tier equivalent; the free tier bills $0
       price_out: 2.50   # includes thinking tokens
       rpm: 15
+      # 5 requests per 20 s window = 15 a minute. With the default (1 per 4 s) the six parallel
+      # scorer calls of one Validate queued past the scorer's 25 s deadline (measured 2026-12-06).
+      burst: 5
       tpm: 250000
       reasoning_effort: low   # thinking can't be turned off on Gemini 3 models; low keeps it short

@@ -115,7 +115,10 @@ class HostedLLMProxy:
             raise ToolError(400, "model_not_allowed",
                             f"{asked} is not in models.yaml for {self.provider}")
         rpm = int(spec["rpm"])
-        bucket = (f"{self.provider}:{model}", rpm / 60, max(1, rpm // 10))
+        # burst = requests allowed together; the window is burst / rate, so the per-minute rate
+        # stays at rpm. Default: a tenth of rpm (Groq's 30 -> 3 per 6 s).
+        burst = int(spec.get("burst") or max(1, rpm // 10))
+        bucket = (f"{self.provider}:{model}", rpm / 60, burst)
         wait, waited = await self.store.take(*bucket), 0.0
         while wait > 0 and waited + wait <= self.max_rate_wait:  # parallel callers queue
             await self.sleep(wait)
