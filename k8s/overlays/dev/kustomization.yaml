@@ -1,4 +1,22 @@
 # Dev/test cluster (Member 2's PC, design §2.1): everything on, CronJobs active.
+# Images come from GHCR (Jenkins pushes them, PR #48); the packages are private, so every pod
+# pulls with the `ghcr-pull` docker-registry Secret that Jenkins creates from its credential.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [../../base]
+patches:
+  - target: { kind: Deployment }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{ name: ghcr-pull }]
+  - target: { kind: StatefulSet }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value: [{ name: ghcr-pull }]
+  - target: { kind: CronJob }
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/imagePullSecrets
+        value: [{ name: ghcr-pull }]
