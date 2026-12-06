@@ -11,3 +11,5 @@ INJECTIONS_BLOCKED = Counter(
 )
 LLM_CALLS = Counter("llm_calls_total", "Hosted LLM calls", ["model", "status", "fallback"])
 LLM_COST = Counter("llm_cost_usd_total", "Hosted LLM cost in USD", ["model"])
+LLM_BACKUP = Counter("llm_backup_total", "Hosted calls moved to the backup provider",
+                     ["provider"])

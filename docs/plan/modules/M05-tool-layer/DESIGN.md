@@ -34,9 +34,11 @@ credentials and sanitising are enforced in one place.
 - Downstream rule (M12, prompts): evidence still goes into delimited data blocks; the
   sanitiser is a first layer, not the only one.
 
-## 5. `/llm` (Groq)
-Adds `Authorization` from Secret `llm-keys`; per-run budget check; token bucket set under
-Groq's free-tier RPM/TPM; back-off on 429 honouring `retry-after`; cost from
+## 5. `/llm` (Gemini, Groq as backup: decision 0015)
+Per-run budget check once; then `hosted_provider` (Gemini), and `backup_provider` (Groq) once
+if the first has no key, is rate-limited, errors or times out. Adds `Authorization` from Secret
+`llm-keys`; token bucket set under each provider's free-tier RPM, with a bounded queue
+(`max_rate_wait_seconds`); back-off on 429 honouring `retry-after`; cost from
 `config/models.yaml` price table; trace record (`kind=llm_call`, `fallback` flag passed by
 caller). Used for the agents' primary at the demo and the scorer's fallback.
 

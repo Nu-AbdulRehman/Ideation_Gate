@@ -55,17 +55,23 @@ def upstream() -> Upstream:
 @pytest.fixture
 def make_client(upstream: Upstream, tmp_path: Path):
     def _make(max_pages: int = 40, groq_key: str | None = "gsk_test_SECRET",
-              github_token: str | None = "ghp_test_SECRET") -> TestClient:
+              github_token: str | None = "ghp_test_SECRET", provider: str = "groq",
+              gemini_key: str | None = None) -> TestClient:
         budgets = yaml.safe_load((ROOT / "config/budgets.yaml").read_text())
         budgets["per_run"]["max_pages"] = max_pages
         bpath = tmp_path / "budgets.yaml"
         bpath.write_text(yaml.safe_dump(budgets))
+        models = yaml.safe_load((ROOT / "config/models.yaml").read_text())
+        models["hosted_provider"] = provider
+        mpath = tmp_path / "models.yaml"
+        mpath.write_text(yaml.safe_dump(models))
         settings = Settings(
             redis_url="redis://unused",
             sources_config=ROOT / "config/sources.yaml",
-            models_config=ROOT / "config/models.yaml",
+            models_config=mpath,
             budgets_config=bpath,
             groq_api_key=groq_key,
+            gemini_api_key=gemini_key,
             github_token=github_token,
         )
         app = create_app(

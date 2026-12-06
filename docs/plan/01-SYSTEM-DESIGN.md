@@ -215,13 +215,15 @@ runs on a host (Member 2's PC in dev, the demo laptop in the demo), so the model
 passthrough that adds the API key from the Secret, enforces the run budget and Groq's rate
 limits, counts cost and writes a trace. No other pod holds the key or reaches the internet.
 
-**Provider policy, stated once** (team decision 2026-12-01):
+**Provider policy, stated once** (team decision 2026-12-01; hosted provider changed by
+decision 0015: "hosted" below means Gemini `gemini-3.5-flash-lite` through M5, with Groq as
+M5's automatic backup):
 
 | Role | Primary | Fallback |
 |---|---|---|
-| **M10 scorer** (fine-tuned) | **Always local**: Ollama (demo laptop RTX 3050; Member 2's PC in dev) | retry once locally → **Groq (scorer's only fallback)** → abstain |
-| Agents (M8, M12, intake, M7, M6i extraction), dev | Ollama 14B on Member 2's PC | Groq |
-| Agents, demo | **Groq** (Llama 3.3 70B) via M5 | local Qwen2.5 3B on the RTX 3050 → fail the step cleanly |
+| **M10 scorer** (fine-tuned) | **Always local**: Ollama (demo laptop RTX 3050; Member 2's PC in dev) | retry once locally → **hosted (scorer's only fallback)** → abstain |
+| Agents (M8, M12, intake, M7, M6i extraction), dev | Ollama 14B on Member 2's PC | hosted |
+| Agents, demo | **Hosted** (Gemini, Groq backup) via M5 | local Qwen2.5 3B on the RTX 3050 → fail the step cleanly |
 | Labelling M10t data | Ollama 14B on Member 2's PC | Groq only if ROCm fails (labels marked with source) |
 | Fine-tuning comparison (G§6.3) | Groq is the "hosted" column | – |
 

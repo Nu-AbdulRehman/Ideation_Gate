@@ -17,5 +17,6 @@ apply jwt --from-literal=JWT_SECRET="$JWT_SECRET"
 # Optional keys: only the tools pod mounts these (M5 is the only exit to the internet).
 apply source-keys --from-literal=GITHUB_TOKEN="${GITHUB_TOKEN:-}" \
   --from-literal=PRODUCTHUNT_TOKEN="${PRODUCTHUNT_TOKEN:-}"
-apply llm-keys --from-literal=GROQ_API_KEY="${GROQ_API_KEY:-}"
+apply llm-keys --from-literal=GROQ_API_KEY="${GROQ_API_KEY:-}" \
+  --from-literal=GEMINI_API_KEY="${GEMINI_API_KEY:-}"
 echo "secrets applied in $NS (values not printed)"

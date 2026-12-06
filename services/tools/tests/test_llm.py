@@ -80,3 +80,74 @@ def test_health_and_ready(make_client):
     c = make_client()
     assert c.get("/health").json() == {"status": "ok"}
     assert c.get("/ready").json() == {"status": "ready"}
+
+
+GEMINI = "generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+
+
+def test_gemini_provider_maps_the_role_model_and_uses_its_own_key(make_client, upstream):
+    """hosted_provider: gemini sends the callers' gpt-oss id as the mapped Gemini id, with the
+    Gemini key, and traces the provider (decision 0015). Groq is never called."""
+    upstream.on(GEMINI, httpx.Response(200, json=OK))
+    c = make_client(provider="gemini", gemini_key="gem_test_SECRET")
+    r = _llm(c)
+    assert r.status_code == 200 and r.json()["model"] == "gemini-3.5-flash-lite"
+    sent = next(q for q in upstream.requests
+                if q.url.host == "generativelanguage.googleapis.com")
+    assert json.loads(sent.content)["model"] == "gemini-3.5-flash-lite"
+    assert sent.headers["authorization"] == "Bearer gem_test_SECRET"
+    assert json.loads(sent.content)["reasoning_effort"] == "low"
+    assert not any(q.url.host == "api.groq.com" for q in upstream.requests)
+
+
+def test_gemini_without_its_key_uses_the_groq_backup(make_client, upstream):
+    """Groq is the backup (decision 0015): no Gemini key moves the call to Groq, and nothing
+    is sent to Google."""
+    upstream.on(GROQ, httpx.Response(200, json=OK))
+    r = _llm(make_client(provider="gemini", gemini_key=None))  # groq key still set
+    assert r.status_code == 200 and r.json()["model"] == "openai/gpt-oss-120b"
+    assert not any(q.url.host == "generativelanguage.googleapis.com" for q in upstream.requests)
+
+
+def test_a_failing_gemini_moves_to_groq_once(make_client, upstream):
+    upstream.on(GEMINI, httpx.Response(500))
+    upstream.on(GROQ, httpx.Response(200, json=OK))
+    r = _llm(make_client(provider="gemini", gemini_key="gem_test_SECRET"))
+    assert r.status_code == 200 and r.json()["model"] == "openai/gpt-oss-120b"
+
+
+def test_both_providers_down_is_a_clean_error_not_a_crash(make_client, upstream):
+    upstream.on(GEMINI, httpx.Response(500))
+    upstream.on(GROQ, httpx.Response(500))
+    r = _llm(make_client(provider="gemini", gemini_key="gem_test_SECRET"))
+    assert r.status_code == 502 and r.json()["error"] == "upstream_error"
+
+
+def test_gemini_cost_is_estimated_at_paid_prices(make_client, upstream):
+    """The free tier bills $0, but the run's cost budget needs a real estimate."""
+    upstream.on(GEMINI, httpx.Response(200, json=OK))
+    r = _llm(make_client(provider="gemini", gemini_key="gem_test_SECRET"))
+    assert abs(r.json()["cost_usd"] - (1000 * 0.30 + 100 * 2.50) / 1e6) < 1e-12
+
+
+def test_gemini_calls_queue_for_the_rate_up_to_the_provider_wait(make_client, upstream):
+    """At 15 rpm a slot opens every 4 s, beyond Groq's 2 s wait, so parallel Discover calls
+    were refused. Gemini's max_rate_wait_seconds lets a call queue, bounded (§1.10)."""
+    upstream.on(GEMINI, httpx.Response(200, json=OK))
+    upstream.on(GROQ, httpx.Response(200, json=OK))
+    c = make_client(provider="gemini", gemini_key="gem_test_SECRET")
+    for _ in range(5):  # burst: 5 takes the window's slots
+        assert _llm(c).json()["model"] == "gemini-3.5-flash-lite"
+    r = _llm(c)  # fake sleep: the window never opens, so the bounded wait runs out
+    # the 20 s window opens later than the 15 s the call may wait (or the wait ran out): bounded
+    assert sum(c.sleeps) <= 15.0
+    assert r.status_code == 200 and r.json()["model"] == "openai/gpt-oss-120b"  # then the backup
+
+
+def test_gemini_burst_lets_parallel_scorer_calls_through_at_once(make_client, upstream):
+    """burst: 5 at 15 rpm = 5 calls per 20 s window. The six scorer calls of one Validate start
+    together; five go straight through instead of one every 4 s."""
+    upstream.on(GEMINI, httpx.Response(200, json=OK))
+    c = make_client(provider="gemini", gemini_key="gem_test_SECRET", groq_key=None)
+    models = [_llm(c).json().get("model") for _ in range(5)]
+    assert models == ["gemini-3.5-flash-lite"] * 5 and c.sleeps == []

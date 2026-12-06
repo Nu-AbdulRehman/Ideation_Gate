@@ -21,11 +21,12 @@ on uvicorn, Pydantic (or JSON Schema) for every contract, Postgres (app data), R
 (cache only), a vector store (KB chunks), `ruff` + `mypy` + `pytest`, Trivy image scan,
 LoRA/QLoRA on a 1B–3B open model with Hugging Face PEFT + TRL (team: plain fp16 LoRA on Member 2's ROCm GPU, Colab/Kaggle as fallback),
 served by llama.cpp, Ollama or a small FastAPI app. **Team decision on models: the fine-tuned scorer
-(M10) is always local, and Groq is the scorer's only fallback** (local → retry once → Groq
-via M5 `/llm` → abstain). Other LLM roles (agents, critic, intake, niche names): Ollama
+(M10) is always local, and the hosted model is the scorer's only fallback** (local → retry
+once → hosted via M5 `/llm` → abstain). The hosted model is Gemini, with Groq as M5's backup
+(decision 0015). Other LLM roles (agents, critic, intake, niche names): Ollama
 Qwen2.5 14B on Member 2's PC (ROCm) in development and labelling; at the demo they may use
-Groq as primary, with local Qwen2.5 3B on the RTX 3050 as their fallback. The Groq key lives
-only in a Secret on M5. Groq is also the "hosted" column of the fine-tuning comparison. **Demo machine:** Member 1's Windows
+the hosted model as primary, with local Qwen2.5 3B on the RTX 3050 as their fallback. The
+Gemini and Groq keys live only in a Secret on M5. Groq is also the "hosted" column of the fine-tuning comparison. **Demo machine:** Member 1's Windows
 laptop (11 GB RAM, RTX 3050 6 GB), WSL2 capped at 7 GB, running the trimmed
 `k8s/overlays/demo`. Details: `plan/01-SYSTEM-DESIGN.md` §2–3.
 Metrics on `/metrics` (Prometheus + Grafana, or a page reading it). Local cluster: kind,
@@ -336,8 +337,9 @@ on it.
 - Vector store, hybrid search and reranker; local cluster (kind, minikube or k3d) and
   CNI; container registry; UI framework; SSE vs WebSocket; base model for M10 and its
   serving runtime (proposed defaults in `plan/01-SYSTEM-DESIGN.md`); LLM provider settled:
-  scorer always local with Groq as
-  its only fallback; agents on Ollama 14B in dev and Groq at the demo (local 3B fallback).
+  scorer always local with the hosted model as its only fallback; agents on Ollama 14B in
+  dev and the hosted model at the demo (local 3B fallback). Hosted = Gemini, Groq as backup
+  (decision 0015).
 - Where M2's data-access layer lives (inside the gateway, or its own service), and where
   the shared schema package and the card-data snapshot live.
 - Whether to keep the D§5.3 weight presets and starting thresholds, or change them with

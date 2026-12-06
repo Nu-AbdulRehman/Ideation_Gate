@@ -1,11 +1,18 @@
 # LLM providers (design §3, decision 0009). Mounted as the `models-config` ConfigMap.
-# Groq is reached only through M5 POST /llm (the key lives only in the tools pod).
+# Hosted models (Gemini, Groq) are reached only through M5 POST /llm (keys live only in the tools pod).
 # Prices: USD per million tokens, from Groq's model pages (2026-12-05); check
 # https://console.groq.com/docs/models before the demo. rpm/tpm: free-tier limits for this
 # key, measured from Groq's x-ratelimit headers on 2026-12-05 (tpm) and Groq's rate-limit
 # docs (rpm). The same key also has 1,000 requests and 200,000 tokens per model per day
 # (decision 0009): at the 120k-token run budget that is one or two full runs a day.
-version: m2
+version: m4
+
+# Hosted model behind M5 /llm (decision 0015): Gemini first, Groq once as the backup when Gemini
+# has no key, is rate-limited, errors or times out. Keys come from the llm-keys Secret
+# (GEMINI_API_KEY, GROQ_API_KEY). A change here changes the model behind every hosted call, so
+# re-run the evaluation after it (§1.12).
+hosted_provider: gemini
+backup_provider: groq
 
 groq:
   base_url: https://api.groq.com/openai/v1
@@ -26,8 +33,38 @@ groq:
       tpm: 8000
       reasoning_effort: low
 
-# role -> provider chain. M10 scorer: always local, Groq is its only fallback (CLAUDE.md §1.9).
+# role -> provider chain. M10 scorer: always local, the hosted model is its only fallback
+# (CLAUDE.md §1.9). "groq:<id>" names the model id callers ask M5 for; M5 maps it to Gemini first.
 roles:
   scorer:  {primary: ollama:scorer-lora, fallback: groq:openai/gpt-oss-120b}
   agents:  {primary: groq:openai/gpt-oss-120b, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}
   cheap:   {primary: groq:openai/gpt-oss-20b, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}
+
+# Gemini through its OpenAI-compatible endpoint (decision 0015). Callers keep asking for the
+# model ids in `roles`; model_map turns them into Gemini ids. Model ids from Google's models
+# page (2026-12-06): gemini-3.5-flash-lite is stable and free on the free tier. rpm and tpm are
+# this project's free-tier limits for that model, read by Member 1 in AI Studio on 2026-12-06;
+# the same page gives 500 requests per day (RPD, resets at midnight Pacific). The free tier
+# bills nothing; the prices below are the paid Standard prices from Google's pricing page
+# (2026-12-06), so the run's cost estimate and cost budget still mean something. Note: on the
+# free tier Google may use prompts to improve its products (decision 0015, Cost).
+gemini:
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai
+  default_backoff_seconds: 2
+  max_backoff_seconds: 20
+  # At 15 rpm a slot opens every 4 s, so parallel Discover calls queue for one instead of
+  # failing; 15 s stays under the critic's 30 s timeout to M5.
+  max_rate_wait_seconds: 15
+  model_map:
+    openai/gpt-oss-120b: gemini-3.5-flash-lite
+    openai/gpt-oss-20b: gemini-3.5-flash-lite
+  models:
+    gemini-3.5-flash-lite:
+      price_in: 0.30    # paid-tier equivalent; the free tier bills $0
+      price_out: 2.50   # includes thinking tokens
+      rpm: 15
+      # 5 requests per 20 s window = 15 a minute. With the default (1 per 4 s) the six parallel
+      # scorer calls of one Validate queued past the scorer's 25 s deadline (measured 2026-12-06).
+      burst: 5
+      tpm: 250000
+      reasoning_effort: low   # thinking can't be turned off on Gemini 3 models; low keeps it short

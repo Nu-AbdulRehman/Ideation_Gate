@@ -30,6 +30,8 @@ spec:
               valueFrom: { secretKeyRef: { name: source-keys, key: PRODUCTHUNT_TOKEN, optional: true } }
             - name: GROQ_API_KEY
               valueFrom: { secretKeyRef: { name: llm-keys, key: GROQ_API_KEY, optional: true } }
+            - name: GEMINI_API_KEY
+              valueFrom: { secretKeyRef: { name: llm-keys, key: GEMINI_API_KEY, optional: true } }
           volumeMounts:
             - { name: config, mountPath: /etc/ideagate, readOnly: true }
             - { name: tmp, mountPath: /tmp }
