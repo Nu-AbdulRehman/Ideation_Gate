@@ -45,3 +45,34 @@ async def test_cache_outage_is_a_miss():
 
     cache = VerdictCache(Down(fakeredis.FakeAsyncRedis()), "r1", "w1", "e1")
     assert await cache.get("idea_1", 1, 1) is None
+
+
+async def test_challenge_drops_and_blocks_the_old_verdict():
+    store = RedisStore(fakeredis.FakeAsyncRedis())
+    cache = VerdictCache(store, "r1", "w1", "m11@v1")
+    old = {"verdict": {"verdict": "GO"}}
+    assert await cache.put("idea_1", 2, 1, old)
+    assert await cache.put("idea_1", 2, 5, old)  # another profile version, same idea version
+    assert await cache.put("idea_1", 3, 1, old)  # another idea version is untouched
+    await cache.mark_challenged("idea_1", 2)
+    assert await cache.get("idea_1", 2, 1) is None
+    assert await cache.get("idea_1", 2, 5) is None
+    assert not await cache.put("idea_1", 2, 1, old)  # re-reading the validate run can't re-cache
+    assert await cache.get("idea_1", 3, 1) == old
+
+
+async def test_stale_write_racing_a_challenge_is_never_served():
+    # Another gateway replica passed the put() check just before the challenge, then wrote.
+    store = RedisStore(fakeredis.FakeAsyncRedis())
+    cache = VerdictCache(store, "r1", "w1", "m11@v1")
+    await cache.mark_challenged("idea_1", 2)
+    await store.put_json(cache.key("idea_1", 2, 1), {"verdict": {"verdict": "GO"}}, 60)
+    assert await cache.get("idea_1", 2, 1) is None
+
+
+async def test_challenge_mark_survives_a_cache_outage():
+    class Down(RedisStore):
+        async def put_json(self, key, value, ttl):
+            raise ConnectionError("down")
+
+    await VerdictCache(Down(fakeredis.FakeAsyncRedis()), "r1", "w1", "e1").mark_challenged("i", 1)
