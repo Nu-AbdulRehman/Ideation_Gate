@@ -105,7 +105,7 @@ def test_evidence_text_cannot_inject_a_fake_evidence_line(make):
     assert "\n[card_dddddddd#c0]" not in user
 
 
-def test_ready_only_after_the_model_warms_up(make):
+def test_the_first_ready_warms_the_model_up(make):
     c, be, _ = make([])
     assert c.get("/ready").status_code == 200 and be.warmed == 1
     assert c.get("/health").json() == {"status": "ok"}
@@ -168,11 +168,23 @@ def test_a_fallback_is_logged_with_its_reason_and_dimension(make, caplog):
     assert "LabSlot" not in caplog.text  # never the idea text
 
 
-def test_ready_turns_false_again_when_the_model_server_is_lost(make):
+def test_with_the_local_model_down_ready_follows_the_hosted_fallback(make):
+    """An Ollama outage must not take the scorer out of the Service while Groq is reachable."""
     c, be, _ = make([])
     assert c.get("/ready").status_code == 200
+    be.up = False  # Ollama lost, M5 still answers /health
+    assert c.get("/ready").status_code == 200
+    be.warmed = 0
+    be.up = True  # and it is warmed up again when it returns
+    assert c.get("/ready").status_code == 200 and be.warmed == 1
+
+
+def test_ready_is_false_only_when_neither_the_model_nor_the_fallback_answers(make):
+    c, be, _ = make([], hosted=Hosted(status=503))
     be.up = False
     assert c.get("/ready").status_code == 503
+    ok = make([])[0]  # model up: ready even if M5 were down
+    assert ok.get("/ready").status_code == 200
 
 
 def test_the_whole_request_has_a_deadline_and_abstains_when_it_passes(make):

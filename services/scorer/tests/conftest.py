@@ -38,6 +38,8 @@ class FakeBackend:
         return item
 
     async def warm_up(self) -> None:
+        if not self.up:
+            raise BackendError("down")
         self.warmed += 1
 
     async def ping(self) -> None:
@@ -63,6 +65,8 @@ class Hosted:
         self.content, self.status, self.requests = content, status, []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":  # M5 /health, used by /ready
+            return httpx.Response(self.status, json={"status": "ok"})
         self.requests.append(json.loads(request.content))
         if self.status != 200:
             return httpx.Response(self.status, json={"error": "upstream_error"})
