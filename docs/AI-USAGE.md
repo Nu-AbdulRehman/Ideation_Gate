@@ -174,3 +174,7 @@ Every AI-assisted step is logged here as it happens. "What you changed" is manda
 - 2026-12-06 · dev · Filed #84 (what-if never offered when a first-five dimension abstains, M11) and commented the M5 root cause; reviewed Member 2's #83 (hand-checked rows must stay verifiable, G§6.1).
 - 2026-12-06 · docs/report-m1-sections · Report sections 5–7 (KB and retrieval, AgenticOps and evaluation, platform), decision 0015 in the table, measurement 7 in resources.md. D§6, G§7, G§9.
 - 2026-12-06 · docs/log-batch-2026-12-06d · Third batch: entries above and their failure-log rows (decision 0010).
+- 2026-12-06 · feat/m13-eval-harness · CI `docker` fix: `build_images.sh` builds from the repo root when a Dockerfile copies any root path (the evaluation image copies jobs/ and eval/, not libs/). M14, G§4.4 (#61).
+- 2026-12-06 · docs/whatif-v2-screenshot · What-if v2 screenshot (v1 PIVOT 64 to v2 GO 73) plus the Discover and dashboard shots stranded after #76's merge. D§6 item 3, U6 (#87).
+- 2026-12-06 · dev · Reviewed Member 2's #83 (hand-checked rows stay in git, G§6.1) and #88 (Jenkins first runs); found the GHCR images under ghcr.io/mth99910 refuse anonymous pulls, so the README's GHCR deploy fails from a clean clone (follow-up for Member 2).
+- 2026-12-06 · docs/log-batch-2026-12-06e · Fourth batch: entries above and their failure-log rows (decision 0010).
