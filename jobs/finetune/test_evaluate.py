@@ -42,7 +42,7 @@ def test_invented_ids_lower_the_real_id_share_but_the_score_is_repaired():
     cited = ["card_aaaaaaaa#c0", "card_zzzzzzzz#c9"]
     res = ev.evaluate_model([row("a", 3.0)], fake([answer(3.0, cited)]))
     s = res["summary"]
-    assert s["real_ids"] == 0.5 and s["valid_json"] == 1.0
+    assert s["real_ids"] == 0.5 and s["usable"] == 1.0 and s["valid_json"] == 0.0  # repaired
 
 
 def test_invalid_json_counts_against_the_model_and_does_not_crash():
@@ -51,12 +51,75 @@ def test_invalid_json_counts_against_the_model_and_does_not_crash():
     assert s["valid_json"] == 0.5 and s["n_scored_both"] == 1 and s["mae"] == 0.0
 
 
-def test_a_model_that_cannot_be_reached_is_invalid_not_an_exception():
+def test_a_model_that_cannot_be_reached_is_an_error_row_left_out_of_the_rates():
     def down(messages, fmt):
         raise ConnectionError("no")
 
     res = ev.evaluate_model([row("a", 3.0)], down)
-    assert res["summary"]["valid_json"] == 0 and res["details"][0]["error"] == "ConnectionError"
+    assert res["details"][0]["error"] == "ConnectionError"
+    assert res["summary"]["errors"] == 1 and res["summary"]["valid_json"] is None
+    # one timeout among answered rows must not read as bad JSON
+    calls = iter([answer(3.0), None])
+
+    def flaky(messages, fmt):
+        a = next(calls)
+        if a is None:
+            raise TimeoutError()
+        return a, 0.0
+
+    s = ev.evaluate_model([row("a", 3.0), row("b", 3.0)], flaky)["summary"]
+    assert s["errors"] == 1 and s["valid_json"] == 1.0 and s["latency_s"] is not None
+
+
+def test_valid_json_is_the_raw_answer_and_usable_is_after_repair():
+    repaired = answer(3.7)  # rounds to 3.5: usable, but not a clean answer
+    res = ev.evaluate_model([row("a", 3.0), row("b", 3.0)], fake([answer(3.0), repaired]))
+    s = res["summary"]
+    assert s["valid_json"] == 0.5 and s["usable"] == 1.0
+    assert res["details"][1]["fixes"] == ["rounded_score"]
+
+
+def test_nan_and_infinity_are_unusable_answers_not_a_crash():
+    bad = ['{"score": NaN, "confidence": 0.5, "evidence_ids": [], "reason": "r"}',
+           '{"score": Infinity, "confidence": 0.5, "evidence_ids": [], "reason": "r"}']
+    s = ev.evaluate_model([row("a", 3.0), row("b", 3.0)], fake(bad))["summary"]
+    assert s["usable"] == 0.0 and s["errors"] == 0
+
+
+def test_an_error_of_exactly_one_point_is_within_one():
+    s = ev.evaluate_model([row("a", 3.0)], fake([answer(4.0)]))["summary"]
+    assert s["within_1"] == 1.0 and s["mae"] == 1.0
+    s = ev.evaluate_model([row("a", 3.0)], fake([answer(4.5)]))["summary"]
+    assert s["within_1"] == 0.0
+
+
+def test_no_model_sees_the_gold_label():
+    seen = []
+
+    def ask(messages, fmt):
+        seen.append((messages, fmt))
+        return answer(3.0), 0.0
+
+    ev.evaluate_model([row("a", 3.0)], ask)
+    msgs, fmt = seen[0]
+    assert len(msgs) == 2 and [m["role"] for m in msgs] == ["system", "user"]
+    assert '"reason": "r"' not in json.dumps(msgs)  # the human's reason is not in the prompt
+    assert "enum" not in json.dumps(fmt)  # no decoder constraint that only some models get
+
+
+def test_the_hosted_call_is_not_marked_as_a_fallback():
+    import httpx
+
+    sent = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(req.content))
+        return httpx.Response(200, json={"content": answer(3.0), "cost_usd": 0.001})
+
+    ask = ev.m5_ask("http://tools", "openai/gpt-oss-120b",
+                    transport=httpx.MockTransport(handler))
+    ask([{"role": "user", "content": "x"}], {})
+    assert sent[0]["fallback"] is False and sent[0]["role"] == "scorer"
 
 
 def test_abstention_agreement_counts_null_with_null():
@@ -105,3 +168,13 @@ def test_main_writes_results_and_a_table(tmp_path, monkeypatch):
     assert "| base | 1 |" in (out / "table.md").read_text()
     saved = json.loads((out / "results.json").read_text())
     assert saved["base"]["summary"]["mae"] == 0.0
+
+
+def test_train_overlap_is_refused(tmp_path):
+    test = tmp_path / "test.jsonl"
+    test.write_text(json.dumps(row("a", 3.0)) + "\n")
+    train = tmp_path / "train.jsonl"
+    train.write_text(json.dumps({"idea_id": "a"}) + "\n" + json.dumps({"idea_id": "z"}) + "\n")
+    with pytest.raises(SystemExit, match="also in"):
+        ev.main(["--test", str(test), "--train", str(train), "--model", "x=ollama:m",
+                 "--out", str(tmp_path / "o")])

@@ -117,9 +117,12 @@ python evaluate.py --test data/test.jsonl \
 ```
 
 One table on the hand-checked rows: MAE and share within 1 point (where both human and model
-scored), valid-JSON rate (raw answer), share of cited ids that exist, abstention agreement,
-latency and cost per score, plus the worst misses (one of them is the "fine-tuning did not
-help" case for the report). Hosted models go through M5 `/llm` (port-forward `svc/tools`).
+scored), valid-JSON rate (the raw answer with no repair; `usable` is after the validator's
+repairs), `errors` (timeouts and rate limits, kept out of every rate), share of cited ids that
+exist, abstention agreement, latency and cost per score (answered calls only), plus the worst misses (one of them is the "fine-tuning did not
+help" case for the report). No model sees the gold label or a decoder constraint the others
+lack. Add `--train data/train.jsonl` to fail if any test idea is also in training. Hosted models
+go through M5 `/llm` (port-forward `svc/tools`).
 
 ## Real run (Thu)
 
