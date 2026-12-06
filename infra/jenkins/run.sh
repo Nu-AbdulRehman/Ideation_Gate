@@ -30,5 +30,6 @@ docker run -d --name jenkins --restart unless-stopped -p 8081:8080 \
   --network "k3d-$CLUSTER" --group-add "$(getent group docker | cut -d: -f3)" \
   -v /var/run/docker.sock:/var/run/docker.sock -v jenkins_home:/var/jenkins_home \
   -v "$SECRETS_DIR":/run/secrets:ro \
+  ${JOB_BRANCH:+-e JOB_BRANCH="$JOB_BRANCH"} \
   ideagate-jenkins:lts
 echo "Jenkins starting on http://localhost:8081"
