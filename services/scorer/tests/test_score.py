@@ -207,3 +207,30 @@ def test_usage_reports_what_the_hosted_fallback_spent_and_zero_for_local(make):
     r = c.post("/score", json=body()).json()
     assert r["usage"] == {"tokens": 2, "usd": 0.0}
     DimensionScore.model_validate(r)  # still a valid contract object
+
+
+def test_deeply_nested_json_is_a_bad_answer_not_a_500(make):
+    deep = "[" * 5000 + "]" * 5000
+    c, be, _ = make([deep, good(2.0)])
+    r = c.post("/score", json=body())
+    assert r.status_code == 200 and r.json()["score"] == 2.0 and len(be.calls) == 2
+    c, _, _ = make([deep, deep], hosted=Hosted(deep))  # local twice, then hosted: abstain
+    r = c.post("/score", json=body())
+    assert r.status_code == 200 and r.json()["score"] is None
+
+
+def test_the_log_detail_is_cut_to_200_characters(make, caplog):
+    from scorer.validate import BadAnswer, check
+
+    try:
+        check(json.dumps({"score": "x" * 5000, "confidence": 1, "evidence_ids": [],
+                          "reason": "r"}), [EV1])
+    except BadAnswer as exc:
+        assert len(str(exc)) < 200
+
+
+def test_default_deadlines_are_shorter_than_m9s_call_timeout():
+    from scorer.config import load_settings
+
+    s = load_settings()
+    assert s.deadline_s < 30 and s.timeout_s < s.deadline_s

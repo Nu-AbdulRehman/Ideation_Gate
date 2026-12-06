@@ -50,7 +50,7 @@ class Scorer:
         tools_url: str,
         fallback_model: str,
         client: httpx.AsyncClient,
-        deadline_s: float = 90.0,
+        deadline_s: float = 25.0,
     ) -> None:
         self.backend = backend
         self.rubrics = rubrics
@@ -83,7 +83,7 @@ class Scorer:
                     reason = "backend_error" if isinstance(exc, BackendError) else "invalid_answer"
                     FALLBACKS.labels(reason).inc()
                     log.warning("fallback to hosted model: dimension=%s reason=%s detail=%s",
-                                dim, reason, exc)
+                                dim, reason, str(exc)[:200])
                     label, model = await self._hosted(msgs, ids, req)
         except TimeoutError:
             log.warning("score deadline of %.0fs passed: dimension=%s", self.deadline_s, dim)
@@ -136,7 +136,7 @@ class Scorer:
                     body_json.get("tokens_out", 0))
                 usage["usd"] = round(usage["usd"] + float(body_json.get("cost_usd", 0)), 6)
             return check(body_json["content"], ids)[0], self.fallback_model
-        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        except (httpx.HTTPError, KeyError, TypeError, ValueError, RecursionError):
             INVALID.labels("hosted").inc()
             return None, self.fallback_model
 

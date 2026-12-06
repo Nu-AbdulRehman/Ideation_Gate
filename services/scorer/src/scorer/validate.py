@@ -44,6 +44,8 @@ def check(raw: str, evidence_ids: list[str]) -> tuple[dict[str, Any], list[str]]
         data = json.loads(raw, parse_constant=_no_constant)
     except json.JSONDecodeError as exc:
         raise BadAnswer(f"not valid JSON ({exc.msg})") from exc
+    except RecursionError as exc:  # [[[...]]] a thousand levels deep
+        raise BadAnswer("answer is nested too deeply") from exc
     if not isinstance(data, dict):
         raise BadAnswer("answer is not a JSON object")
     fixes: list[str] = []
@@ -60,7 +62,7 @@ def check(raw: str, evidence_ids: list[str]) -> tuple[dict[str, Any], list[str]]
     score = data.get("score")
     if score is not None:
         if isinstance(score, bool) or not isinstance(score, int | float):
-            raise BadAnswer(f"score is not a number: {score!r}")
+            raise BadAnswer(f"score is not a number: {str(score)[:60]!r}")
         value = _finite(score, "score")
         rounded = min(5.0, max(0.0, round(value * 2) / 2))
         if rounded != score:
@@ -71,7 +73,7 @@ def check(raw: str, evidence_ids: list[str]) -> tuple[dict[str, Any], list[str]]
         score = None
     conf = data.get("confidence")
     if isinstance(conf, bool) or not isinstance(conf, int | float):
-        raise BadAnswer(f"confidence is not a number: {conf!r}")
+        raise BadAnswer(f"confidence is not a number: {str(conf)[:60]!r}")
     conf = _finite(conf, "confidence")
     reason = " ".join(str(data.get("reason") or "").split())
     if not reason:

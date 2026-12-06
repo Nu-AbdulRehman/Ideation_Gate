@@ -19,7 +19,7 @@ class Settings:
     rubrics_dir: Path
     timeout_s: float
     fallback_model: str
-    deadline_s: float = 90.0  # whole /score request: local + retry + hosted
+    deadline_s: float = 25.0  # whole /score request; shorter than M9's call timeout (30 s)
 
 
 def _rubrics_dir(configured: str | None) -> Path:
@@ -58,7 +58,7 @@ def load_settings() -> Settings:
         gguf_path=env("SCORER_GGUF", "/models/scorer.gguf"),
         tools_url=env("TOOLS_URL", "http://tools:8000"),
         rubrics_dir=_rubrics_dir(env("RUBRICS_DIR")),
-        timeout_s=float(env("SCORER_TIMEOUT_S", "60")),
-        deadline_s=float(env("SCORER_DEADLINE_S", "90")),
+        timeout_s=float(env("SCORER_TIMEOUT_S", "12")),  # one model call
+        deadline_s=float(env("SCORER_DEADLINE_S", "25")),
         fallback_model=env("SCORER_FALLBACK_MODEL", hosted),
     )
