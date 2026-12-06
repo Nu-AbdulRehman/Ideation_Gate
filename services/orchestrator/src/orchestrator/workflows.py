@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from typing import Any
 
 import yaml
@@ -23,6 +24,8 @@ log = logging.getLogger("orchestrator")
 SCORERS = ("demand", "compdiff", "feasibility", "risk")
 SCORER_DIMS = {"demand": ("demand_pain",), "compdiff": ("competition", "differentiation"),
                "feasibility": ("feasibility", "learning"), "risk": ("risk",)}
+DEFEATING = ("demand_pain", "competition", "risk")  # M8 design §3
+
 
 def one_line(text: str) -> str:
     return " ".join(str(text).split())
@@ -75,7 +78,8 @@ class Workflows:
 
         intake = {"problem": "", "customer": ""}
         async with self.r.step(ctx, "INTAKE", "intake"):
-            intake = await self._intake(ctx, text)
+            # A generated idea already states its user and problem: nobody to ask (Discover).
+            intake = body.get("intake") or await self._intake(ctx, text)
 
         answers: dict[str, str] = {}
         qs = questions_for(intake, self.max_questions)
@@ -92,7 +96,8 @@ class Workflows:
         idea = {"title": title, "summary": one_line(problem or text)[:1000]}
 
         async with self.r.step(ctx, "EVIDENCE", "kb"):
-            evidence = await self._evidence(ctx, idea, problem)
+            evidence = await self._evidence(ctx, idea, problem,
+                                            interactive=body.get("interactive", True))
 
         async with self.r.step(ctx, "SCORING", "validators"):
             scores, extras, evidence_ids = await self._score_all(ctx, idea, profile, customer)
@@ -164,7 +169,7 @@ class Workflows:
         async with self.r.step(ctx, "CARD", "m3"):
             # `profile` and `customer` are kept so the next version can build on this one.
             carry = {"profile": profile, "customer": customer, "rubric_set": self.rubric_set,
-                     "flags": sorted(ctx.flags)}
+                     "flags": sorted(ctx.flags), **(body.get("carry") or {})}
             result = await self._card(idea_id, version, run_id, verdict, verdict_input, items,
                                       extras, idea, evidence, carry)
             # The gateway's cache never stores a result degraded by an outage or a bad answer.
@@ -189,7 +194,8 @@ class Workflows:
                          "content": self.prompt["retry_note"].format(error=exc)}]
         return {"problem": "", "customer": ""}
 
-    async def _evidence(self, ctx: Ctx, idea: dict[str, str], problem: str) -> list[dict[str, Any]]:
+    async def _evidence(self, ctx: Ctx, idea: dict[str, str], problem: str,
+                        interactive: bool = True) -> list[dict[str, Any]]:
         query = f"{idea['title']}. {problem or idea['summary']}"
         items = await self.up.search(query, 30, ctx.run_id)
         if self._enough(items):
@@ -198,7 +204,9 @@ class Workflows:
         estimate = {"pages": self.scout_pages, "tokens": 0, "usd": 0.0}
         gate = await self.up.budget_gate(ctx.run_id, "deep_search", estimate, ctx.spent)
         go = gate["decision"] == "ok"
-        if gate["decision"] == "needs_approval":
+        if gate["decision"] == "needs_approval" and not interactive:
+            go = False  # a Discover survivor has no user to ask: continue with what exists
+        elif gate["decision"] == "needs_approval":
             pending = {"id": f"{ctx.run_id}-a1", "action": "deep_search", "estimate": estimate,
                        "remaining": gate["remaining"], "reason": gate.get("reason", "")}
             decision = await self.r.wait_for(ctx, "WAIT_APPROVAL", "pending_approval", pending,
@@ -296,6 +304,156 @@ class Workflows:
         # `evidence_id` is the shared contract's name; `id` stays for older readers.
         return {"evidence_id": i["evidence_id"], "id": i["evidence_id"], "card_id": i["card_id"],
                 "source": i["source"], "quote": i["quote"], "url": i.get("url")}
+
+    # ================= Discover (D§3.1) =================
+
+    async def discover(self, ctx: Ctx, body: dict[str, Any]) -> dict[str, Any]:
+        """REQUEST -> NICHES -> rounds { IDEATE -> GAP_ANALYSE -> SKEPTIC -> CRITIC -> PRUNE }
+        -> VALIDATE each survivor -> RANK -> DONE. A round that removes nothing ends the loop."""
+        cfg = self.r.budgets["discover"]
+        profile, run_id = body["profile"], ctx.run_id
+        want = min(int(body.get("count") or cfg["max_validate"]), int(cfg["max_validate"]))
+
+        async with self.r.step(ctx, "NICHES", "analyst"):
+            niches, gaps, evidence = await self._landscape(body, profile)
+        if not evidence:
+            raise RunStopped("FAILED", "no gaps with evidence were found for your interests")
+
+        survivors: list[dict[str, Any]] = []
+        dropped: list[dict[str, Any]] = []
+        previous: list[dict[str, str]] = []
+        rounds = 0
+        for rounds in range(1, int(cfg["max_rounds"]) + 1):
+            async with self.r.step(ctx, "IDEATE", "ideator"):
+                made = await self.up.agents("/ideate", {
+                    "run_id": run_id, "profile": profile, "count": want + 2,
+                    "niches": [n["name"] for n in niches],
+                    "gaps": [{"text": g["title"], "evidence_ids": g["evidence_ids"]} for g in gaps],
+                    "evidence": evidence, "previous": previous[:6]}, run_id)
+                fresh = [{**i, "id": f"gen_{uuid.uuid4().hex[:10]}"} for i in made["ideas"]]
+                await self.r.charge_usage(ctx, made.get("usage"))
+                dropped += [{**d, "round": rounds} for d in made.get("dropped", [])]
+            if not fresh:
+                break
+            async with self.r.step(ctx, "GAP_ANALYSE", "gap_analyst"):
+                gap_data = await self.up.agents("/gaps", {
+                    "run_id": run_id, "ideas": [
+                        {"id": i["id"], "title": i["title"], "one_liner": i["one_liner"]}
+                        for i in fresh]}, run_id)
+                await self.r.charge_usage(ctx, gap_data.get("usage"))
+                extra = {r["idea_id"]: r for r in gap_data["results"]}
+                for i in fresh:
+                    i["added_gaps"] = extra.get(i["id"], {}).get("added_gaps", [])
+                    i["missing_features"] = extra.get(i["id"], {}).get("missing_features", [])
+            async with self.r.step(ctx, "SKEPTIC", "skeptic"):
+                attacks = await self.up.agents("/skeptic", {
+                    "run_id": run_id, "ideas": [
+                        {"id": i["id"], "title": i["title"], "one_liner": i["one_liner"]}
+                        for i in fresh]}, run_id)
+                await self.r.charge_usage(ctx, attacks.get("usage"))
+                by_idea = {r["idea_id"]: r["objections"] for r in attacks["results"]}
+            async with self.r.step(ctx, "CRITIC", "critic"):
+                for i in fresh:
+                    i["objections"] = await self._critic(ctx, i["id"], by_idea.get(i["id"], []))
+            async with self.r.step(ctx, "PRUNE", "m3"):
+                removed = [i for i in fresh if self._defeated(i)]
+                for i in removed:
+                    why = next(o for o in i["objections"]
+                               if o["accepted"] and o["severity"] == "high"
+                               and o["dimension"] in DEFEATING)
+                    dropped.append({"title": i["title"], "round": rounds,
+                                    "reason": f"defeated on {why['dimension']}: {why['claim']}"})
+                    previous.append({"title": i["title"], "objection": why["claim"]})
+                survivors += [i for i in fresh if i not in removed]
+            if not removed or len(survivors) >= want:
+                break
+
+        if not survivors:
+            raise RunStopped("FAILED", "every idea was defeated by the evidence; try again later")
+        ranked = await self._validate_survivors(ctx, body, survivors[:want])
+        return {"ideas": ranked, "dropped": dropped, "rounds": rounds,
+                "niches": [n["name"] for n in niches]}
+
+    async def _landscape(self, body: dict[str, Any], profile: dict[str, Any]
+                         ) -> tuple[list[dict[str, Any]], list[dict[str, Any]],
+                                    list[dict[str, str]]]:
+        interests = " ".join([body.get("niche") or "", *profile.get("interests", [])]).strip()
+        niches = (await self.up.niches(interests, ", ".join(profile.get("skills", [])), 3))
+        gaps: list[dict[str, Any]] = []
+        for n in niches:
+            gaps += await self.up.gaps(int(n["id"]), 4)
+        ids = list(dict.fromkeys(i for g in gaps for i in g["evidence_ids"]))[:40]
+        items = await self.up.evidence(ids)
+        evidence = [{"id": i["evidence_id"], "source": i["source"], "quote": i["quote"]}
+                    for i in items]
+        have = {e["id"] for e in evidence}
+        gaps = [{**g, "evidence_ids": [i for i in g["evidence_ids"] if i in have]} for g in gaps]
+        return niches, [g for g in gaps if g["evidence_ids"]], evidence
+
+    async def _critic(self, ctx: Ctx, idea_id: str,
+                      objections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Each objection goes to M12 /check; only evidence-backed ones count (D§5.3)."""
+        if not objections:
+            return []
+        claims = [{"id": f"{idea_id}-o{n}", "text": o["claim"], "evidence_ids": o["evidence_ids"]}
+                  for n, o in enumerate(objections)]
+        checked, usage = await self.up.check(claims, ctx.run_id)
+        await self.r.charge_usage(ctx, usage)
+        if len(checked) != len(objections):  # M12 answered for a different number of claims
+            raise UpstreamError("critic", "wrong number of results")
+        return [{**o, "accepted": bool(c["supported"])} for o, c in zip(objections, checked,
+                                                                          strict=True)]
+
+    @staticmethod
+    def _defeated(idea: dict[str, Any]) -> bool:
+        return any(o["accepted"] and o["severity"] == "high" and o["dimension"] in DEFEATING
+                   for o in idea["objections"])
+
+    async def _validate_survivors(self, ctx: Ctx, body: dict[str, Any],
+                                  survivors: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Each survivor becomes a real idea with its own Validate run; one at a time, because
+        every validation spends the same hosted-model rate limit (M5)."""
+        out = []
+        for n, idea in enumerate(survivors, 1):
+            async with self.r.step(ctx, "VALIDATE", "validate"):
+                idea_id, child = f"idea_{uuid.uuid4().hex[:16]}", f"run_{uuid.uuid4().hex[:16]}"
+                text = (f"{idea['title']}: {idea['one_liner']}\nFor {idea['target_user']}. "
+                        f"Features: {'; '.join(idea['core_features'])}. {idea['why_now']}")
+                await self.store.create_generated(body["user_id"], idea_id, child, idea["title"],
+                                                  text, body.get("profile_version"))
+                await self.store.emit(ctx.run_id, "tool", {
+                    "tool": "validate", "idea": idea["title"], "n": n, "of": len(survivors),
+                    "run_id": child})
+                cctx = Ctx(child, "validate", within=ctx)  # one budget for the whole Discover run
+
+                async def work(c: Ctx, idea_id: str = idea_id, text: str = text,
+                               idea: dict[str, Any] = idea) -> dict[str, Any]:
+                    return await self.validate(c, {
+                        "idea_id": idea_id, "version": 1, "idea_text": text,
+                        "profile": body["profile"], "interactive": False,
+                        "carry": {"gap_evidence_ids": idea["gap_evidence_ids"]},
+                        "intake": {"problem": idea["one_liner"][:500],
+                                   "customer": idea["target_user"][:300]}})
+
+                state, result = await self.r.execute(cctx, work)
+            if state == "STOPPED_BUDGET":  # the user declined to go on: Discover stops too
+                raise RunStopped("STOPPED_BUDGET",
+                                 str(result.get("error", "stopped at the budget")))
+            v = result.get("verdict") or {}
+            out.append({
+                "idea_id": idea_id, "version": 1, "run_id": child, "state": state,
+                "title": idea["title"], "one_liner": idea["one_liner"],
+                "reason": idea["one_liner"],  # the Discover list shows this line
+                "target_user": idea["target_user"], "core_features": idea["core_features"],
+                "why_now": idea["why_now"], "added_gaps": idea["added_gaps"],
+                "gap_evidence_ids": idea["gap_evidence_ids"],  # every idea cites its gap (D§4 M8)
+                "missing_features": idea["missing_features"],
+                "objections": [o for o in idea["objections"]],
+                "verdict": v.get("verdict"), "score": v.get("score"),
+                "stability": v.get("stability"), "confidence": v.get("confidence"),
+            })
+        order = {"GO": 0, "PIVOT": 1, "NO-GO": 2, "INSUFFICIENT_EVIDENCE": 3}
+        return sorted(out, key=lambda r: (order.get(r["verdict"] or "", 4), -(r["score"] or 0)))
 
     # ================= Challenge (U8) =================
 

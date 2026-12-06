@@ -36,15 +36,30 @@ class RunStopped(Exception):
 class Ctx:
     """One run's mutable state: ids, spend, and the step counter."""
 
-    def __init__(self, run_id: str, kind: str, spent: dict[str, float] | None = None) -> None:
+    def __init__(self, run_id: str, kind: str, spent: dict[str, float] | None = None,
+                 within: Ctx | None = None) -> None:
+        """`within`: the run this one belongs to (a Discover child). A child spends from the
+        same budget as its parent, never from a fresh one (CLAUDE.md §1.10)."""
         self.run_id, self.kind = run_id, kind
-        self.spent: dict[str, float] = spent or {"steps": 0, "tokens": 0, "usd": 0.0, "pages": 0}
+        self.top: Ctx = within.top if within else self
+        self.spent: dict[str, float] = (
+            within.spent if within else spent or {"steps": 0, "tokens": 0, "usd": 0.0, "pages": 0})
         self.step_id = 0
         self.parent: int | None = None
-        self.extensions = 0  # times the user approved going over budget; each adds one more budget
+        self._extensions = 0
         # Degraded-result flags the gateway's cache reads (CLAUDE.md §1.11): validation_failed,
         # fallback_errored, source_outage. A run that sets one is never cached.
         self.flags: set[str] = set()
+
+    @property
+    def extensions(self) -> int:
+        """Times the user approved going over budget; each adds one more budget. Shared by a
+        run and its children."""
+        return self.top._extensions
+
+    @extensions.setter
+    def extensions(self, value: int) -> None:
+        self.top._extensions = value
 
 
 class Runner:
@@ -70,7 +85,13 @@ class Runner:
 
     async def _drive(self, run_id: str, kind: str,
                      work: Callable[[Ctx], Awaitable[dict[str, Any]]]) -> None:
-        ctx = Ctx(run_id, kind)
+        await self.execute(Ctx(run_id, kind), work)
+        self.tasks.pop(run_id, None)
+
+    async def execute(self, ctx: Ctx, work: Callable[[Ctx], Awaitable[dict[str, Any]]]
+                      ) -> tuple[str, dict[str, Any]]:
+        """Run `work` to its end and record the end state; never raises. Child runs (Discover's
+        validations) call this directly and wait for it."""
         state, result = "FAILED", {"error": "internal error"}
         try:
             result = await work(ctx)
@@ -78,21 +99,21 @@ class Runner:
         except RunStopped as stop:
             state, result = stop.state, {"error": stop.message}
         except UpstreamError as exc:
-            log.warning("run %s: %s did not answer", run_id, exc.name)
+            log.warning("run %s: %s did not answer", ctx.run_id, exc.name)
             result = {"error": f"{exc.name} did not answer; try again", "dependency": exc.name}
         except Exception:
-            log.exception("run %s crashed", run_id)
+            log.exception("run %s crashed", ctx.run_id)
         try:
-            await self.store.update_run(run_id, state=state, result=result, spent=ctx.spent,
+            await self.store.update_run(ctx.run_id, state=state, result=result, spent=ctx.spent,
                                         pending_question=None, pending_approval=None)
             event = "done" if state == "DONE" else "error"
-            await self.store.emit(run_id, event, {"state": state, **(
+            await self.store.emit(ctx.run_id, event, {"state": state, **(
                 {"result": result} if state == "DONE" else {"message": result.get("error")})})
         except Exception:
-            log.exception("run %s: could not record the end state", run_id)
-        RUNS.labels(kind, state).inc()
-        self.tasks.pop(run_id, None)
-        self.waiters.pop(run_id, None)
+            log.exception("run %s: could not record the end state", ctx.run_id)
+        RUNS.labels(ctx.kind, state).inc()
+        self.waiters.pop(ctx.run_id, None)
+        return state, result
 
     # ---- steps ----
 
@@ -133,10 +154,11 @@ class Runner:
         or no answer, ends the run in STOPPED_BUDGET."""
         if ctx.extensions >= self.max_extensions:
             raise RunStopped("STOPPED_BUDGET", f"the run used up its {what} budget")
-        pending = {"id": f"{ctx.run_id}-b{ctx.extensions + 1}", "action": "continue_over_budget",
+        top = ctx.top  # the user is waiting on the run they started, not on a child
+        pending = {"id": f"{top.run_id}-b{ctx.extensions + 1}", "action": "continue_over_budget",
                    "reason": f"the run reached its {what} budget", "spent": dict(ctx.spent),
                    "estimate": {"pages": 0, "tokens": 0, "usd": 0.0}, "remaining": {}}
-        decision = await self.wait_for(ctx, "WAIT_APPROVAL", "pending_approval", pending,
+        decision = await self.wait_for(top, "WAIT_APPROVAL", "pending_approval", pending,
                                        "approval")
         if decision != "approve":
             raise RunStopped("STOPPED_BUDGET", f"stopped at the {what} budget at your request")

@@ -263,9 +263,6 @@ async def test_unknown_run_and_wrong_state_are_refused(api, net, store):
     assert (await api.post("/runs", json={**START, "run_id": "nope"})).status_code == 404
     r = await api.post("/runs/run_1/approve", json={"approval_id": "a", "decision": "approve"})
     assert r.status_code == 409
-    store.runs["run_d"] = {**store.runs["run_1"], "id": "run_d", "kind": "discover"}
-    d = await api.post("/runs", json={**START, "run_id": "run_d", "kind": "discover"})
-    assert d.status_code == 501
     assert (await api.get("/runs/run_1")).json()["state"] == "PENDING"
 
 

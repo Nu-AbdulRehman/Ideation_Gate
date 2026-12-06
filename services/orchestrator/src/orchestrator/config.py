@@ -24,6 +24,7 @@ class Settings:
     kb_url: str
     tools_url: str
     scouts_url: str
+    analyst_url: str
     agents_url: str
     agentops_url: str | None
     budgets_config: Path
@@ -52,6 +53,7 @@ def load_settings() -> Settings:
         kb_url=env("KB_URL", "http://kb:8000"),
         tools_url=env("TOOLS_URL", "http://tools:8000"),
         scouts_url=env("SCOUTS_URL", "http://scouts:8000"),
+        analyst_url=env("ANALYST_URL", "http://analyst:8000"),
         agents_url=env("AGENTS_URL", "http://agents:8000"),
         agentops_url=env("AGENTOPS_URL"),
         budgets_config=Path(env("BUDGETS_CONFIG") or _repo_file("config/budgets.yaml")),

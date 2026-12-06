@@ -37,6 +37,28 @@ class Upstreams:
         except (httpx.HTTPError, ValueError) as exc:
             raise UpstreamError(service, type(exc).__name__) from exc
 
+    async def _get(self, service: str, path: str, params: dict[str, Any]) -> Any:
+        try:
+            resp = await call(self.client, "GET", f"{self.urls[service]}{path}", params=params,
+                              timeout=self.timeouts["search"])
+            if resp.status_code >= 400:
+                raise UpstreamError(service, f"HTTP {resp.status_code}")
+            return resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise UpstreamError(service, type(exc).__name__) from exc
+
+    # M7
+    async def niches(self, interests: str, skills: str, limit: int) -> list[dict[str, Any]]:
+        data = await self._get("analyst", "/niches", {
+            "interests": interests[:500], "skills": skills[:500], "limit": limit})
+        items: list[dict[str, Any]] = data["items"]
+        return items
+
+    async def gaps(self, niche_id: int, limit: int) -> list[dict[str, Any]]:
+        data = await self._get("analyst", "/gaps", {"niche": niche_id, "limit": limit})
+        items: list[dict[str, Any]] = data["items"]
+        return items
+
     # M9
     async def score(self, scorer: str, body: dict[str, Any], run_id: str) -> dict[str, Any]:
         out: dict[str, Any] = await self._post("validators", f"/score/{scorer}", body,

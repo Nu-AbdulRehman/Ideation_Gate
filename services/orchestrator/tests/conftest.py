@@ -25,7 +25,7 @@ def settings() -> Settings:
     return Settings(
         database_url="", redis_url="", validators_url="http://validators",
         verdict_url="http://verdict", critic_url="http://critic", kb_url="http://kb",
-        tools_url="http://tools", scouts_url="http://scouts", agents_url="http://agents",
+        tools_url="http://tools", scouts_url="http://scouts", analyst_url="http://analyst", agents_url="http://agents",
         agentops_url=None, budgets_config=REPO / "config" / "budgets.yaml",
         verdict_config=REPO / "config" / "verdict.yaml",
         intake_prompt=REPO / "prompts" / "intake@v1.yaml", rubric_set_version="r1",
@@ -48,6 +48,7 @@ class FakeStore:
         self.events: list[tuple[str, str, dict[str, Any]]] = []
         self.verdicts: list[tuple[str, int, dict[str, Any]]] = []
         self.struct: dict[tuple[str, int], dict[str, Any]] = {}
+        self.generated: list[tuple[str, str, str, str]] = []
         self.texts: dict[tuple[str, int], str] = {}  # idea text per version, set by the tests
         self.changed = asyncio.Event()  # set on every emitted event; tests wait on it, not sleep
 
@@ -86,6 +87,12 @@ class FakeStore:
     async def fail_in_flight(self, reason: str) -> list[str]:
         return []
 
+    async def create_generated(self, user_id: str, idea_id: str, run_id: str, title: str,
+                               text: str, profile_version: int | None) -> None:
+        self.runs[run_id] = {"id": run_id, "user_id": user_id, "kind": "validate",
+                             "state": "PENDING", "idea_id": idea_id, "version": 1, "spent": {}}
+        self.generated.append((idea_id, run_id, title, text))
+
     def names(self, event: str) -> list[dict[str, Any]]:
         return [d for _, e, d in self.events if e == event]
 
@@ -106,6 +113,8 @@ class Net:
         self.intake_raw: list[str] = []
         self.gate = {"decision": "ok", "remaining": {}, "reason": ""}
         self.check_supported = True
+        self.rounds: list[list[str]] = [["Alpha", "Beta"]]  # idea titles per /ideate call
+        self.attacks: dict[str, list[dict[str, Any]]] = {}
         self.usage: dict[str, Any] | None = None  # reported by scorers, agents and the checker
         self.objections = [{"objection_id": "o1", "dimension": "demand_pain",
                             "claim": "only forum posts", "evidence_ids": [E[0]]}]
@@ -169,12 +178,37 @@ class Net:
             return httpx.Response(200, json=out)
         if host == "scouts":
             return httpx.Response(200, json={"max_pages": 6, "results": []})
+        if host == "analyst" and path == "/niches":
+            return httpx.Response(200, json={"items": [{"id": 1, "name": "education tools"}]})
+        if host == "analyst":
+            return httpx.Response(200, json={"items": [
+                {"id": 1, "title": "booking is painful", "evidence_ids": [E[0], E[1]]}]})
+        if host == "agents" and path == "/ideate":
+            return httpx.Response(200, json=self.metered(self.ideate(body)))
+        if host == "agents" and path == "/gaps":
+            return httpx.Response(200, json=self.metered({"results": [
+                {"idea_id": i["id"], "added_gaps": [], "missing_features": []}
+                for i in body["ideas"]]}))
+        if host == "agents" and "ideas" in body:
+            return httpx.Response(200, json=self.metered({"results": [
+                {"idea_id": i["id"], "objections": self.attacks.get(i["title"], [])}
+                for i in body["ideas"]]}))
         if host == "agents":
             out = {"objections": self.objections}
             if self.usage:
                 out["usage"] = self.usage
             return httpx.Response(200, json=out)
         raise AssertionError(f"unexpected call {host}{path}")
+
+    def metered(self, out: dict[str, Any]) -> dict[str, Any]:
+        return {**out, "usage": self.usage} if self.usage else out
+
+    def ideate(self, body: dict[str, Any]) -> dict[str, Any]:
+        titles = self.rounds.pop(0) if len(self.rounds) > 1 else self.rounds[0]
+        return {"ideas": [{"title": t, "one_liner": f"{t} one-liner", "target_user": "students",
+                           "core_features": ["a", "b", "c"], "why_now": "now",
+                           "gap_evidence_ids": [E[0]], "est_components": [],
+                           "effort_hours": 40.0} for t in titles], "dropped": []}
 
     @staticmethod
     def verdict(vin: dict[str, Any]) -> dict[str, Any]:
