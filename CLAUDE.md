@@ -51,7 +51,7 @@ regardless of how clean the code looks.
 
 ## 1. HARD rules — never do these, no matter what you're asked
 
-1. **Never commit a secret.** No `.env`, API key (Groq, Reddit, Product Hunt, GitHub, hosted
+1. **Never commit a secret.** No `.env`, API key (Gemini, Groq, Reddit, Product Hunt, GitHub, hosted
    model), DB password, registry token, or kubeconfig: not in code, a commit message, a
    k8s manifest (base64 is encoding, not encryption), a Dockerfile `ENV`/`ARG`, a
    workflow file, the `Jenkinsfile`, a trace, or a log line (D§1.3). Commit only
@@ -102,10 +102,11 @@ regardless of how clean the code looks.
    something faster.
 9. **Never let model output become a crash or an unvalidated value.** Every model output
    is validated against its schema. On failure, **retry exactly once**, then fall back
-   to the hosted model (Groq through M5 `/llm`) and log the fallback (G§6.2). **The fine-tuned
-   scorer (M10) always runs locally; Groq is its only fallback and must never become the
-   scorer's primary.** Other LLM roles may use Groq as primary at the demo, per
-   `config/models.yaml` and `plan/01-SYSTEM-DESIGN.md` §3. A timeout or a model that's down
+   to the hosted model (Gemini through M5 `/llm`, with Groq as M5's backup, decision 0015)
+   and log the fallback (G§6.2). **The fine-tuned scorer (M10) always runs locally; the
+   hosted model is its only fallback and must never become the scorer's primary.** Other LLM
+   roles may use the hosted model as primary at the demo, per `config/models.yaml` and
+   `plan/01-SYSTEM-DESIGN.md` §3. A timeout or a model that's down
    ends in a fallback or an abstention, never a 5xx. Model output is never passed to
    `eval`/`exec`, never used to build SQL, a shell command, or a file path.
 10. **Never run an agent without limits.** Budgets on tokens, pages, steps and cost per

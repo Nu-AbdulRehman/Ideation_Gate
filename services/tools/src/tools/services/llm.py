@@ -1,12 +1,14 @@
 """POST /llm: the only route to a hosted model (M5 design §5). Adds the key, enforces the run's
 LLM budget and the provider's request rate, backs off on 429 (bounded), counts cost, writes a
-trace. The provider is `hosted_provider` in models.yaml: groq (default) or gemini, both through
-their OpenAI-compatible chat/completions (decision 0015)."""
+trace. `hosted_provider` in models.yaml is tried first (gemini), and `backup_provider` (groq) once
+if it is unconfigured, rate-limited, down or slow. Both use their OpenAI-compatible
+chat/completions (decision 0015)."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -22,21 +24,72 @@ from tools.services.errors import ToolError
 
 MAX_RATE_WAIT_S = 2.0
 MAX_ATTEMPTS = 3
+# Failures that move a call to the backup provider: no key, rate limit, upstream error or
+# timeout. A refused model (400) or a spent run budget never does.
+BACKUP_ON = {"llm_unconfigured", "rate_limited", "upstream_error", "upstream_timeout",
+             "upstream_unreachable", "bad_upstream_response"}
+log = logging.getLogger("tools")
 
 
-class HostedLLMProxy:
+class LLMRouter:
+    """The /llm entry point: one run-budget check, then the primary provider, then the backup."""
+
     def __init__(
         self,
         models_cfg: dict[str, Any],
         budgets: dict[str, Any],
         store: Store,
         client: httpx.AsyncClient,
+        key_for: Callable[[str], str | None],
+        trace: TraceClient | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        names = [str(models_cfg.get("hosted_provider", "groq"))]
+        backup = models_cfg.get("backup_provider")
+        if backup and backup not in names:
+            names.append(str(backup))
+        self.providers = [HostedLLMProxy(models_cfg, n, store, client, key_for(f"{n}_api_key"),
+                                         trace, sleep) for n in names]
+        self.max_calls = int(budgets["per_run"]["max_llm_calls"])
+        self.store = store
+
+    @property
+    def sleep(self) -> Callable[[float], Awaitable[None]]:
+        return self.providers[0].sleep
+
+    @sleep.setter
+    def sleep(self, fn: Callable[[float], Awaitable[None]]) -> None:  # tests replace it
+        for p in self.providers:
+            p.sleep = fn
+
+    async def complete(self, req: LLMRequest) -> LLMResponse:
+        if req.run_id and await self.store.count_run(req.run_id, "llm") > self.max_calls:
+            raise ToolError(429, "budget_exceeded", "LLM call budget for this run is spent")
+        for n, provider in enumerate(self.providers):
+            try:
+                return await provider.complete(req)
+            except ToolError as exc:
+                if exc.code not in BACKUP_ON or n == len(self.providers) - 1:
+                    raise
+                metrics.LLM_BACKUP.labels(provider.provider).inc()
+                log.warning("hosted LLM %s failed (%s); trying %s", provider.provider,
+                            exc.code, self.providers[n + 1].provider)
+        raise AssertionError("unreachable")  # the loop returns or raises
+
+
+class HostedLLMProxy:
+    def __init__(
+        self,
+        models_cfg: dict[str, Any],
+        provider: str,
+        store: Store,
+        client: httpx.AsyncClient,
         api_key: str | None,
         trace: TraceClient | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        self.provider = str(models_cfg.get("hosted_provider", "groq"))
-        cfg = models_cfg[self.provider]
+        self.provider = provider
+        cfg = models_cfg[provider]
         self.base_url = cfg["base_url"].rstrip("/")
         self.models: dict[str, dict[str, Any]] = cfg["models"]
         # Callers ask for the model ids in `roles`; a provider maps them to its own ids.
@@ -46,7 +99,6 @@ class HostedLLMProxy:
         # How long a call may queue for the provider's request rate before M5 answers 429.
         # Bounded (CLAUDE.md §1.10) and below the callers' HTTP timeouts (critic: 30 s).
         self.max_rate_wait = float(cfg.get("max_rate_wait_seconds", MAX_RATE_WAIT_S))
-        self.max_calls = int(budgets["per_run"]["max_llm_calls"])
         self.store = store
         self.client = client
         self.api_key = api_key
@@ -55,16 +107,13 @@ class HostedLLMProxy:
 
     async def complete(self, req: LLMRequest) -> LLMResponse:
         if not self.api_key:
-            raise ToolError(503, "llm_unconfigured", "no hosted LLM key on this cluster")
+            raise ToolError(503, "llm_unconfigured", f"no {self.provider} key on this cluster")
         asked = req.model or next(iter(self.models))
         model = self.model_map.get(asked, asked)
         spec = self.models.get(model)
         if spec is None:
             raise ToolError(400, "model_not_allowed",
                             f"{asked} is not in models.yaml for {self.provider}")
-        if req.run_id and await self.store.count_run(req.run_id, "llm") > self.max_calls:
-            raise ToolError(429, "budget_exceeded", "LLM call budget for this run is spent")
-
         rpm = int(spec["rpm"])
         bucket = (f"{self.provider}:{model}", rpm / 60, max(1, rpm // 10))
         wait, waited = await self.store.take(*bucket), 0.0
