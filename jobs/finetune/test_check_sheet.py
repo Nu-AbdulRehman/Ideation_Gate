@@ -77,7 +77,7 @@ def test_abstain_needs_no_ids_and_clears_them():
 
 
 def test_the_sheet_round_trips_through_a_real_workbook(tmp_path):
-    pytest.importorskip("openpyxl")
+    pytest.importorskip("openpyxl")  # a test extra in pyproject.toml, so CI runs this
     from label_with_ollama import RUBRICS
     from openpyxl import load_workbook
     from review_cli import load_rubrics
@@ -93,3 +93,31 @@ def test_the_sheet_round_trips_through_a_real_workbook(tmp_path):
     wb.save(out)
     recs, problems = cs.apply_sheet(r, cs.read_sheet(out), "me")
     assert len(recs) == 1 and problems == []
+
+
+def test_a_quote_that_looks_like_a_formula_is_stored_as_text(tmp_path):
+    pytest.importorskip("openpyxl")
+    from label_with_ollama import RUBRICS
+    from openpyxl import load_workbook
+    from review_cli import load_rubrics
+
+    r = rows(12)
+    r[7]["evidence"] = [{"id": "card_aaaaaaaa#c0", "source": "github",
+                         "quote": '=HYPERLINK("http://x","click")'}]
+    r[7]["label"]["reason"] = "=1+1"
+    r[7]["idea"]["title"] = "@SUM(A1)"
+    out = tmp_path / "s.xlsx"
+    cs.make(r, out, 12, 0, load_rubrics(RUBRICS), set())
+    ws = load_workbook(out)["Check"]
+    kinds = {c.data_type for row in ws.iter_rows(min_row=2) for c in row if c.value}
+    assert "f" not in kinds
+    hit = [c for row in ws.iter_rows(min_row=2) for c in row
+           if isinstance(c.value, str) and "HYPERLINK" in c.value]
+    assert hit and hit[0].data_type == "s"
+
+
+def test_a_sheet_without_the_number_column_still_reports_problems():
+    r = row(1, "risk")
+    recs, problems = cs.apply_sheet([r], [{"idea_id": "idea_1", "dimension": "risk",
+                                           "Decision": "edit", "Score": 9}], "me")
+    assert recs == [] and "steps of 0.5" in problems[0]

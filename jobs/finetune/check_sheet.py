@@ -67,6 +67,14 @@ def anchors_text(rubric: dict[str, Any]) -> str:
                      for lvl in sorted(rubric["anchors"], reverse=True))
 
 
+def text_cell(value: Any) -> Any:
+    """A string that starts with = + - @ would be stored as a formula, and evidence is fetched
+    web text (CLAUDE.md §1.6): prefix an apostrophe-free guard so it stays plain text."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@"):
+        return "\u2060" + value  # a zero-width word joiner in front: text, not a formula
+    return value
+
+
 def make(rows: list[dict[str, Any]], out: Path, n: int, start: int,
          rubrics: dict[str, dict[str, Any]], skip: set[tuple[str, str]]) -> int:
     from openpyxl import Workbook
@@ -76,6 +84,7 @@ def make(rows: list[dict[str, Any]], out: Path, n: int, start: int,
     chosen = pick([r for r in rows if (r["idea_id"], r["dimension"]) not in skip], n, start)
     wb = Workbook()
     ws = wb.active
+    assert ws is not None
     ws.title = "Check"
     ws.append(FIELDS + FILL)
     yellow = PatternFill("solid", fgColor="FFF2CC")
@@ -86,12 +95,12 @@ def make(rows: list[dict[str, Any]], out: Path, n: int, start: int,
     for i, r in enumerate(chosen, 1):
         lab = r["label"]
         ev = "\n".join(f"[{e['id']}] ({e['source']}) {e['quote']}" for e in r["evidence"])
-        ws.append([
+        ws.append([text_cell(v) for v in [
             i, r["idea_id"], r["dimension"], f"{r['idea']['title']}: {r['idea']['summary']}",
             json.dumps(r.get("features", {}), sort_keys=True), ev,
             anchors_text(rubrics[r["rubric_version"]]),
             "abstain" if lab["score"] is None else lab["score"], lab["confidence"],
-            ",".join(lab["evidence_ids"]), lab["reason"], None, None, None, None, None])
+            ",".join(lab["evidence_ids"]), lab["reason"], None, None, None, None, None]])
     widths = [4, 20, 14, 40, 30, 80, 60, 9, 9, 28, 40, 11, 9, 28, 40, 11]
     for col, w in zip("ABCDEFGHIJKLMNOP", widths, strict=True):
         ws.column_dimensions[col].width = w
@@ -144,7 +153,7 @@ def apply_sheet(rows: list[dict[str, Any]], sheet_rows: list[dict[str, Any]],
                      else edited(row, sr) if decision == "edit"
                      else fail(f"Decision must be accept or edit, got {decision!r}"))
         except ValueError as exc:
-            problems.append(f"#{sr['#']} {key[0]}: {exc}")
+            problems.append(f"#{sr.get('#')} {key[0]}: {exc}")
             continue
         records.append({**row, "label": label, "draft_label": row["label"],
                         "checked_by": reviewer, "corrected": label != row["label"]})
