@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useNavigate } from "react-router-dom";
-import { api } from "./api";
+import { api, probeSession, SESSION_EVENT } from "./api";
 import { Auth } from "./pages/Auth";
 import { Discover } from "./pages/Discover";
 import { Validate } from "./pages/Validate";
@@ -8,6 +9,15 @@ import { ProfilePage } from "./pages/Profile";
 
 export function App() {
   const nav = useNavigate();
+  // null until the gateway answers: neither set of links shows, so nothing flickers.
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    probeSession().then((v) => live && setSignedIn(v));
+    const on = (e: Event) => setSignedIn((e as CustomEvent<boolean>).detail);
+    window.addEventListener(SESSION_EVENT, on);
+    return () => { live = false; window.removeEventListener(SESSION_EVENT, on); };
+  }, []);
   return (
     <>
       <a className="skip-link" href="#main">Skip to main content</a>
@@ -20,9 +30,13 @@ export function App() {
         <NavLink to="/compare">Compare</NavLink>
         <NavLink to="/profile">Profile</NavLink>
         <span className="grow" />
-        <NavLink to="/login">Log in</NavLink>
-        <NavLink to="/register">Register</NavLink>
-        <button className="link" onClick={() => api.logout().finally(() => nav("/login"))}>Log out</button>
+        {signedIn === false && <>
+          <NavLink to="/login">Log in</NavLink>
+          <NavLink to="/register">Register</NavLink>
+        </>}
+        {signedIn && (
+          <button className="link" onClick={() => api.logout().finally(() => nav("/login"))}>Log out</button>
+        )}
       </nav>
       </header>
       <main id="main" tabIndex={-1}>
