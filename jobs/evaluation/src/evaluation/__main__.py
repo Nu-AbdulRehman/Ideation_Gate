@@ -36,9 +36,9 @@ def main() -> int:
     s.out_dir.mkdir(parents=True, exist_ok=True)
     out = s.out_dir / f"verdict-{summary['date']}.json"
     out.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps({k: summary[k] for k in ("n", "agreement", "go_on_human_no_go",
-                                              "behaviour", "injection_resisted",
-                                              "regressions")}, indent=2))
+    # The whole result goes to the log: the Job's /tmp dies with the pod, and the log is what
+    # Jenkins and `kubectl logs` keep (confusion matrix and per-idea rows included).
+    print(json.dumps(summary, indent=2, sort_keys=True))
     return 1 if summary["regressions"] else 0
 
 
