@@ -37,6 +37,8 @@ class OrchestratorClient:
                                "the orchestrator is not reachable; try again") from exc
         if resp.status_code == 409:
             raise ServiceError(409, "wrong_run_state", "the run is not waiting for this")
+        if resp.status_code == 501:  # M3 has not built this workflow yet: not an outage
+            raise ServiceError(501, "not_available", "this workflow is not available yet")
         if resp.status_code >= 400:
             raise ServiceError(503, "orchestrator_unavailable",
                                f"the orchestrator refused the request ({resp.status_code})")

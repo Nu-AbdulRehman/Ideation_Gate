@@ -108,6 +108,22 @@ python split.py --labelled data/labelled.jsonl --checked data/checked-*.jsonl --
 - `python prompt.py data/<labelled>.jsonl` renders training rows with the anchors of each
   row's rubric (the smoke rows, `smoke@v0`, have none).
 
+## Evaluation (G§6.3)
+
+```
+python evaluate.py --test data/test.jsonl \
+  --model base=ollama:qwen2.5:1.5b-instruct --model finetuned=ollama:scorer-lora \
+  --model hosted=m5:openai/gpt-oss-120b --m5-url http://localhost:18084 --out runs/eval-<date>
+```
+
+One table on the hand-checked rows: MAE and share within 1 point (where both human and model
+scored), valid-JSON rate (the raw answer with no repair; `usable` is after the validator's
+repairs), `errors` (timeouts and rate limits, kept out of every rate), share of cited ids that
+exist, abstention agreement, latency and cost per score (answered calls only), plus the worst misses (one of them is the "fine-tuning did not
+help" case for the report). No model sees the gold label or a decoder constraint the others
+lack. Add `--train data/train.jsonl` to fail if any test idea is also in training. Hosted models
+go through M5 `/llm` (port-forward `svc/tools`).
+
 ## Real run (Thu)
 
 See `docs/plan/modules/M10t-fine-tuning/IMPLEMENTATION.md` for the split step. Training uses

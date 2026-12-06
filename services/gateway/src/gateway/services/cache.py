@@ -19,6 +19,10 @@ def verdict_key(idea_id: str, version: int, profile_ver: int, rubric_set: str,
     return f"verdict:{idea_id}:{version}:{profile_ver}:{rubric_set}:{weights_ver}:{engine_ver}"
 
 
+def challenged_key(idea_id: str, version: int) -> str:
+    return f"verdict-challenged:{idea_id}:{version}"
+
+
 def cacheable(result: dict[str, Any]) -> bool:
     if not isinstance(result.get("verdict"), dict):
         return False
@@ -39,6 +43,8 @@ class VerdictCache:
 
     async def get(self, idea_id: str, version: int, profile_ver: int) -> dict[str, Any] | None:
         try:
+            if await self.store.exists(challenged_key(idea_id, version)):
+                return None  # a challenge rewrote this version's verdict
             value = await self.store.get_json(self.key(idea_id, version, profile_ver))
         except Exception:  # a cache outage is a miss, never a failed request
             return None
@@ -49,8 +55,19 @@ class VerdictCache:
         if not cacheable(result):
             return False
         try:
+            if await self.store.exists(challenged_key(idea_id, version)):
+                return False  # never re-cache the pre-challenge verdict
             await self.store.put_json(self.key(idea_id, version, profile_ver), result,
                                       VERDICT_TTL_S)
         except Exception:
             return False
         return True
+
+    async def mark_challenged(self, idea_id: str, version: int) -> None:
+        """A challenge rewrites this version's verdict (D§5.3): drop every cached entry for it
+        and refuse to cache the old one again. A cache outage never fails the challenge."""
+        try:
+            await self.store.put_json(challenged_key(idea_id, version), 1, VERDICT_TTL_S)
+            await self.store.delete_matching(f"verdict:{idea_id}:{version}:*")
+        except Exception:
+            return
