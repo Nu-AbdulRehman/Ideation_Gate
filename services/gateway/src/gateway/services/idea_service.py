@@ -25,6 +25,13 @@ class IdeaService:
         await self.runs.own_idea(user_id, idea_id)
         return await self.ideas.versions(idea_id)
 
+    async def card(self, user_id: str, idea_id: str, version: int) -> dict[str, Any]:
+        await self.runs.own_idea(user_id, idea_id)
+        doc = await self.ideas.card(idea_id, version)
+        if doc is None:
+            raise ServiceError(404, "not_found", "that version has no verdict yet")
+        return doc
+
     async def compare(self, user_id: str, a: str, b: str) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for name, ref in (("a", a), ("b", b)):

@@ -41,6 +41,9 @@ domains:
     cache_seconds: 86400
     credential: REDDIT_TOKEN
 
+# Longest user text the input rail (M12) lets through, in characters.
+input_max_chars: 2000
+
 # Lines removed from fetched text before it is stored or shown to a model (M5 design §4).
 injection_patterns:
   - 'ignore\s+(all\s+|any\s+|the\s+)?(previous|above|prior|earlier)\s+(instructions|prompts|rules)'

@@ -23,6 +23,13 @@ async def versions(idea_id: str, request: Request,
     return rows
 
 
+@router.get("/ideas/{idea_id}/versions/{version}/card")
+async def card(idea_id: str, version: int, request: Request,
+               uid: str = Depends(current_user)) -> dict[str, Any]:
+    result: dict[str, Any] = await request.app.state.ideas.card(uid, idea_id, version)
+    return result
+
+
 @router.get("/compare")
 async def compare(request: Request, a: str = Query(max_length=60),
                   b: str = Query(max_length=60),

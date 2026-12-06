@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from psycopg import errors
 from psycopg.types.json import Jsonb
 
@@ -88,6 +90,19 @@ class IdeaRepository:
                 (idea_id,),
             )
             return await cur.fetchall()
+
+    async def card(self, idea_id: str, version: int) -> dict[str, Any] | None:
+        """The saved verdict card of one version (M3 writes it into `structured`)."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT structured FROM idea_versions WHERE idea_id = %s AND version = %s",
+                (idea_id, version))
+            row = await cur.fetchone()
+        doc = None if row is None else row["structured"]
+        if not isinstance(doc, dict) or "verdict" not in doc:
+            return None
+        # Not the verdict engine's input (profile and all): only what the screen shows.
+        return {k: doc.get(k) for k in ("verdict", "evidence", "extras", "idea")}
 
     async def scores(self, idea_id: str, version: int) -> list[Row]:
         """Dimension scores of the latest verdict for one version."""
