@@ -127,3 +127,74 @@ def test_prompt_is_identical_to_the_training_format():
             ex, anchors=ft.anchors_for(rv)), dim
     assert json.dumps(rubrics, sort_keys=True)  # all six rubrics loaded
     assert len(rubrics) == 6
+
+
+# ---- review follow-ups (CLAUDE.md §1.9: a bad model answer is never a 500) ----
+
+
+def test_evidence_ids_that_are_not_a_list_of_strings_are_retried_not_a_500(make):
+    for bad in (7, [{"id": EV1}], "card_aaaaaaaa#c0"):
+        answer = json.dumps({"score": 3, "confidence": 0.8, "evidence_ids": bad, "reason": "r"})
+        c, be, _ = make([answer, good(2.5)])
+        r = c.post("/score", json=body())
+        assert r.status_code == 200 and r.json()["score"] == 2.5 and len(be.calls) == 2
+
+
+def test_nan_infinity_and_huge_numbers_are_unusable_answers_not_a_500(make):
+    for raw in ('{"score": NaN, "confidence": 0.5, "evidence_ids": [], "reason": "r"}',
+                '{"score": Infinity, "confidence": 0.5, "evidence_ids": [], "reason": "r"}',
+                '{"score": 3, "confidence": -Infinity, "evidence_ids": [], "reason": "r"}',
+                '{"score": 1' + "0" * 400 + ', "confidence": 0.5, "evidence_ids": [],'
+                ' "reason": "r"}'):
+        c, be, _ = make([raw, good(2.0)])
+        r = c.post("/score", json=body())
+        assert r.status_code == 200 and r.json()["score"] == 2.0 and len(be.calls) == 2
+
+
+def test_nested_features_are_a_422_before_any_model_call(make):
+    c, be, h = make([good(3.0)])
+    r = c.post("/score", json=body(features={"x": {"nested": 1}}))
+    assert r.status_code == 422 and be.calls == [] and h.requests == []
+    ok = c.post("/score", json=body(features={"components": ["a", "b"]}))  # a list of strings
+    assert ok.status_code == 200 and ok.json()["features"] == {"components": ["a", "b"]}
+
+
+def test_a_fallback_is_logged_with_its_reason_and_dimension(make, caplog):
+    c, _, _ = make([BackendError("down")])
+    with caplog.at_level("WARNING", logger="scorer"):
+        c.post("/score", json=body())
+    assert any("fallback" in m and "demand_pain" in m and "backend_error" in m
+               for m in caplog.messages)
+    assert "LabSlot" not in caplog.text  # never the idea text
+
+
+def test_ready_turns_false_again_when_the_model_server_is_lost(make):
+    c, be, _ = make([])
+    assert c.get("/ready").status_code == 200
+    be.up = False
+    assert c.get("/ready").status_code == 503
+
+
+def test_the_whole_request_has_a_deadline_and_abstains_when_it_passes(make):
+    import httpx
+    from conftest import FakeBackend, make_settings
+    from fastapi.testclient import TestClient
+    from scorer.main import create_app
+
+    be = FakeBackend([good(3.0)])
+    be.delay = 0.3
+    s = make_settings()
+    s = type(s)(**{**s.__dict__, "deadline_s": 0.05})
+    app = create_app(s, be, httpx.AsyncClient(transport=httpx.MockTransport(Hosted(good(2.0)))))
+    r = TestClient(app).post("/score", json=body())
+    assert r.status_code == 200 and r.json()["score"] is None and r.json()["reason"] == "timed out"
+
+
+def test_model_names_come_from_config_models_yaml(monkeypatch):
+    from scorer.config import load_settings
+
+    monkeypatch.delenv("SCORER_MODEL", raising=False)
+    monkeypatch.delenv("SCORER_FALLBACK_MODEL", raising=False)
+    monkeypatch.setenv("MODELS_CONFIG", str(REPO / "config" / "models.yaml"))
+    s = load_settings()
+    assert (s.ollama_model, s.fallback_model) == ("scorer-lora", "openai/gpt-oss-120b")

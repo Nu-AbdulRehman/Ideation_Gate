@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 
@@ -24,17 +25,35 @@ def schema(evidence_ids: list[str]) -> dict[str, Any]:
     }
 
 
+def _finite(x: Any, name: str) -> float:
+    try:
+        value = float(x)
+    except OverflowError as exc:
+        raise BadAnswer(f"{name} is out of range") from exc
+    if not math.isfinite(value):
+        raise BadAnswer(f"{name} is not a finite number")
+    return value
+
+
 def check(raw: str, evidence_ids: list[str]) -> tuple[dict[str, Any], list[str]]:
     """Parse and repair one answer. Returns (label, fixes). Raises BadAnswer if unusable."""
+    def _no_constant(name: str) -> Any:
+        raise BadAnswer(f"{name} is not allowed in the answer")
+
     try:
-        data = json.loads(raw)
+        data = json.loads(raw, parse_constant=_no_constant)
     except json.JSONDecodeError as exc:
         raise BadAnswer(f"not valid JSON ({exc.msg})") from exc
     if not isinstance(data, dict):
         raise BadAnswer("answer is not a JSON object")
     fixes: list[str] = []
     allowed = set(evidence_ids)
-    ids = [i for i in dict.fromkeys(data.get("evidence_ids") or []) if isinstance(i, str)]
+    raw_ids = data.get("evidence_ids")
+    if raw_ids is None:
+        raw_ids = []
+    if not isinstance(raw_ids, list) or not all(isinstance(i, str) for i in raw_ids):
+        raise BadAnswer("evidence_ids must be a list of strings")
+    ids = list(dict.fromkeys(raw_ids))
     kept = [i for i in ids if i in allowed]
     if len(kept) != len(ids):
         fixes.append("dropped_unknown_ids")
@@ -42,7 +61,8 @@ def check(raw: str, evidence_ids: list[str]) -> tuple[dict[str, Any], list[str]]
     if score is not None:
         if isinstance(score, bool) or not isinstance(score, int | float):
             raise BadAnswer(f"score is not a number: {score!r}")
-        rounded = min(5.0, max(0.0, round(float(score) * 2) / 2))
+        value = _finite(score, "score")
+        rounded = min(5.0, max(0.0, round(value * 2) / 2))
         if rounded != score:
             fixes.append("rounded_score")
         score = rounded
@@ -52,6 +72,7 @@ def check(raw: str, evidence_ids: list[str]) -> tuple[dict[str, Any], list[str]]
     conf = data.get("confidence")
     if isinstance(conf, bool) or not isinstance(conf, int | float):
         raise BadAnswer(f"confidence is not a number: {conf!r}")
+    conf = _finite(conf, "confidence")
     reason = " ".join(str(data.get("reason") or "").split())
     if not reason:
         raise BadAnswer("empty reason")

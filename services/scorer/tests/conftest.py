@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -24,9 +25,13 @@ class FakeBackend:
         self.answers = list(answers)
         self.calls: list[list[dict[str, str]]] = []
         self.warmed = 0
+        self.up = True
+        self.delay = 0.0
 
     async def generate(self, messages: list[dict[str, str]], fmt: dict[str, Any]) -> str:
         self.calls.append(messages)
+        if self.delay:
+            await asyncio.sleep(self.delay)
         item = self.answers.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -34,6 +39,10 @@ class FakeBackend:
 
     async def warm_up(self) -> None:
         self.warmed += 1
+
+    async def ping(self) -> None:
+        if not self.up:
+            raise BackendError("down")
 
 
 def good(score: float | None = 3.0, ids: list[str] | None = None, conf: float = 0.8) -> str:

@@ -14,7 +14,8 @@ WORKDIR /app
 COPY --from=build /install /usr/local
 COPY services/scorer/src/ ./src/
 COPY rubrics/*@v*.yaml ./rubrics/
-ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 RUBRICS_DIR=/app/rubrics
+COPY config/models.yaml ./config/models.yaml
+ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 RUBRICS_DIR=/app/rubrics MODELS_CONFIG=/app/config/models.yaml
 USER 10001
 EXPOSE 8000
 CMD ["uvicorn", "scorer.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

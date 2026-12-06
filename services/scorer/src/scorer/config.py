@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -17,6 +19,7 @@ class Settings:
     rubrics_dir: Path
     timeout_s: float
     fallback_model: str
+    deadline_s: float = 90.0  # whole /score request: local + retry + hosted
 
 
 def _rubrics_dir(configured: str | None) -> Path:
@@ -29,15 +32,33 @@ def _rubrics_dir(configured: str | None) -> Path:
     return Path("rubrics")
 
 
+def _models_config(configured: str | None) -> Path:
+    """`MODELS_CONFIG` in the image; the repo's config/models.yaml from a checkout."""
+    if configured:
+        return Path(configured)
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "config" / "models.yaml").is_file():
+            return parent / "config" / "models.yaml"
+    return Path("config/models.yaml")
+
+
+def _role_models(path: Path) -> tuple[str, str]:
+    """(local model, hosted fallback) of the `scorer` role in config/models.yaml (§3)."""
+    role = yaml.safe_load(path.read_text(encoding="utf-8"))["roles"]["scorer"]
+    return role["primary"].split(":", 1)[1], role["fallback"].split(":", 1)[1]
+
+
 def load_settings() -> Settings:
     env = os.environ.get
+    local, hosted = _role_models(_models_config(env("MODELS_CONFIG")))
     return Settings(
         backend=env("SCORER_BACKEND", "ollama"),
         ollama_url=env("OLLAMA_URL", "http://ollama:11434"),
-        ollama_model=env("SCORER_MODEL", "scorer-lora"),
+        ollama_model=env("SCORER_MODEL", local),
         gguf_path=env("SCORER_GGUF", "/models/scorer.gguf"),
         tools_url=env("TOOLS_URL", "http://tools:8000"),
         rubrics_dir=_rubrics_dir(env("RUBRICS_DIR")),
         timeout_s=float(env("SCORER_TIMEOUT_S", "60")),
-        fallback_model=env("SCORER_FALLBACK_MODEL", "openai/gpt-oss-120b"),
+        deadline_s=float(env("SCORER_DEADLINE_S", "90")),
+        fallback_model=env("SCORER_FALLBACK_MODEL", hosted),
     )

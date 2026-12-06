@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import time
 from pathlib import Path
 from typing import Any
@@ -22,6 +24,7 @@ INVALID = Counter("score_invalid_json_total", "Unusable model answers", ["backen
 FALLBACKS = Counter("fallbacks_total", "Fallbacks to the hosted model", ["reason"])
 ABSTAINED = Counter("score_abstained_total", "Abstentions", ["reason"])
 
+log = logging.getLogger("scorer")
 RETRY_NOTE = "Your answer was not usable: {error}. Reply again with the JSON object only."
 
 
@@ -42,12 +45,14 @@ class Scorer:
         tools_url: str,
         fallback_model: str,
         client: httpx.AsyncClient,
+        deadline_s: float = 90.0,
     ) -> None:
         self.backend = backend
         self.rubrics = rubrics
         self.tools_url = tools_url.rstrip("/")
         self.fallback_model = fallback_model
         self.client = client
+        self.deadline_s = deadline_s
 
     def known(self, rubric_version: str) -> bool:
         return rubric_version in self.rubrics
@@ -65,12 +70,19 @@ class Scorer:
         REQUESTS.labels(dim, backend).inc()
         label: dict[str, Any] | None
         try:
-            label = await self._local(msgs, ids)
-            model = backend
-        except (BackendError, BadAnswer) as exc:
-            reason = "backend_error" if isinstance(exc, BackendError) else "invalid_answer"
-            FALLBACKS.labels(reason).inc()
-            label, model = await self._hosted(msgs, ids, req)
+            async with asyncio.timeout(self.deadline_s):  # the whole request, not each call
+                try:
+                    label = await self._local(msgs, ids)
+                    model = backend
+                except (BackendError, BadAnswer) as exc:
+                    reason = "backend_error" if isinstance(exc, BackendError) else "invalid_answer"
+                    FALLBACKS.labels(reason).inc()
+                    log.warning("fallback to hosted model: dimension=%s reason=%s detail=%s",
+                                dim, reason, exc)
+                    label, model = await self._hosted(msgs, ids, req)
+        except TimeoutError:
+            log.warning("score deadline of %.0fs passed: dimension=%s", self.deadline_s, dim)
+            return self._abstain(dim, rv, "timed out", backend)
         LATENCY.labels(backend).observe(time.perf_counter() - start)
         if label is None:
             return self._abstain(dim, rv, "model answer unusable", model)

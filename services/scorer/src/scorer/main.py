@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -36,7 +35,7 @@ class ScoreBody(BaseModel):
     rubric_version: str = Field(pattern=r"^[a-z_]+@v\d+$")
     idea: Idea
     profile_summary: str = Field(default="", max_length=1000)  # accepted; not in the trained prompt
-    features: dict[str, Any] = Field(default_factory=dict)
+    features: dict[str, float | int | str | bool | list[str] | None] = Field(default_factory=dict)
     evidence: list[EvidenceBlock] = Field(default_factory=list, max_length=30)
     run_id: str | None = None
     step_id: int | None = Field(default=None, ge=0)
@@ -44,7 +43,7 @@ class ScoreBody(BaseModel):
 
 def make_backend(s: Settings) -> Backend:
     if s.backend == "llamacpp":
-        return LlamaCppBackend(s.gguf_path)
+        return LlamaCppBackend(s.gguf_path, s.timeout_s)
     return OllamaBackend(s.ollama_url, s.ollama_model, s.timeout_s)
 
 
@@ -54,13 +53,15 @@ def create_app(settings: Settings | None = None, backend: Backend | None = None,
     rubrics = load_rubrics(s.rubrics_dir)
     be = backend or make_backend(s)
     http = client or httpx.AsyncClient(timeout=s.timeout_s)
-    scorer = Scorer(be, rubrics, s.tools_url, s.fallback_model, http)
+    scorer = Scorer(be, rubrics, s.tools_url, s.fallback_model, http, s.deadline_s)
     warm = {"ok": False}
 
     async def model_ready() -> None:
         if not warm["ok"]:
-            await be.warm_up()  # /ready is true only after a warm-up call succeeds
+            await be.warm_up()  # the first /ready needs a successful warm-up call
             warm["ok"] = True
+        else:
+            await be.ping()  # afterwards a cheap check, so a lost model turns /ready false
 
     async def rubrics_loaded() -> None:
         if not rubrics:
