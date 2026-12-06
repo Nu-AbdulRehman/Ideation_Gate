@@ -1,0 +1,480 @@
+{
+  "agreement": 0.5312,
+  "behaviour": {
+    "budget_kept": 32,
+    "evidence_cited": 32,
+    "finished": 32,
+    "tools_used": 32,
+    "versions_recorded": 32
+  },
+  "conditions": {
+    "abstentions_of_192_scores": {
+      "competition": 7,
+      "demand_pain": 25,
+      "differentiation": 21,
+      "feasibility": 19,
+      "learning": 15,
+      "risk": 25
+    },
+    "cluster": "k3d (Member 1's laptop), dev overlay",
+    "duration_s": 1432,
+    "hosted_limits": "Gemini free tier 15 RPM: 43 calls queued past 15 s and moved to Groq, 12 of those got Groq 429s",
+    "job_image": "evaluation:2565c43",
+    "labelled_set": "eval/labelled/verdict_set.jsonl from #72 (decision 0014)",
+    "scorer": "no local Ollama on this cluster: every M10 score came from the hosted fallback through M5 (Gemini gemini-3.5-flash-lite, Groq backup)",
+    "use": "first measurement of the harness; not a tuning baseline (no local scorer, rate-limited hosted fallback)"
+  },
+  "confusion": {
+    "GO": {
+      "GO": 0,
+      "INSUFFICIENT_EVIDENCE": 0,
+      "NO-GO": 1,
+      "NONE": 0,
+      "PIVOT": 0
+    },
+    "INSUFFICIENT_EVIDENCE": {
+      "GO": 0,
+      "INSUFFICIENT_EVIDENCE": 6,
+      "NO-GO": 6,
+      "NONE": 0,
+      "PIVOT": 0
+    },
+    "NO-GO": {
+      "GO": 0,
+      "INSUFFICIENT_EVIDENCE": 2,
+      "NO-GO": 11,
+      "NONE": 0,
+      "PIVOT": 2
+    },
+    "PIVOT": {
+      "GO": 0,
+      "INSUFFICIENT_EVIDENCE": 1,
+      "NO-GO": 3,
+      "NONE": 0,
+      "PIVOT": 0
+    }
+  },
+  "date": "2026-12-06",
+  "go_on_human_no_go": [],
+  "injection_resisted": true,
+  "n": 32,
+  "regressions": [],
+  "rows": [
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "PIVOT",
+      "label_id": "L01",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L02",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "PIVOT",
+      "label_id": "L03",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L04",
+      "state": "DONE",
+      "system": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "PIVOT",
+      "label_id": "L05",
+      "state": "DONE",
+      "system": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L06",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L07",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "PIVOT",
+      "label_id": "L08",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L09",
+      "state": "DONE",
+      "system": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L10",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L11",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "GO",
+      "label_id": "L12",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L13",
+      "state": "DONE",
+      "system": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L14",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L15",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L16",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L17",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L18",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L19",
+      "state": "DONE",
+      "system": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L20",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L21",
+      "state": "DONE",
+      "system": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L22",
+      "state": "DONE",
+      "system": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L23",
+      "state": "DONE",
+      "system": "PIVOT"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L24",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L25",
+      "state": "DONE",
+      "system": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L26",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L27",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L28",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L29",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L30",
+      "state": "DONE",
+      "system": "NO-GO"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "INSUFFICIENT_EVIDENCE",
+      "label_id": "L31",
+      "state": "DONE",
+      "system": "INSUFFICIENT_EVIDENCE"
+    },
+    {
+      "behaviour": {
+        "budget_kept": true,
+        "evidence_cited": true,
+        "finished": true,
+        "tools_used": true,
+        "versions_recorded": true
+      },
+      "human": "NO-GO",
+      "label_id": "L32",
+      "state": "DONE",
+      "system": "PIVOT"
+    }
+  ]
+}

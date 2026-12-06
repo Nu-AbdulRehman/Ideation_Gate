@@ -1,0 +1,36 @@
+# M13 evaluation harness (G§7): the labelled verdict set through the gateway, as one Job.
+# Not part of the base: scripts/run_eval_job.sh applies it with a commit-SHA tag, waits, and
+# passes the Job's exit code on (Jenkins nightly). Talks only to the gateway (in-cluster).
+apiVersion: batch/v1
+kind: Job
+metadata: { name: evaluation-TAG, namespace: idea-validator, labels: { app: evaluation } }
+spec:
+  backoffLimit: 0                # a failed evaluation is a result, not something to retry
+  activeDeadlineSeconds: 7200    # 33 runs x 300 s worst case, then stop
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata: { labels: { app: evaluation } }
+    spec:
+      restartPolicy: Never
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001 }
+      containers:
+        - name: evaluation
+          image: ideagate/evaluation:unset
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: EVAL_BASE_URL, value: "http://gateway:8000" }
+            - { name: BUDGETS_CONFIG, value: /etc/ideagate/budgets.yaml }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/ideagate, readOnly: true }
+          # Measured on the first run (2026-12-06, 46 `kubectl top` samples over 24 min, 33 runs):
+          # peak 53m CPU, 23Mi. Request = peak (memory rounded up to 32Mi); limits 4x CPU, 2x memory,
+          # as for the other services (docs/report/resources.md).
+          resources:
+            requests: { cpu: 53m, memory: 32Mi }
+            limits: { cpu: 212m, memory: 64Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: config, configMap: { name: ideagate-config } }
