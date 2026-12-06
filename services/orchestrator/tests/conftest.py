@@ -48,6 +48,7 @@ class FakeStore:
         self.events: list[tuple[str, str, dict[str, Any]]] = []
         self.verdicts: list[tuple[str, int, dict[str, Any]]] = []
         self.struct: dict[tuple[str, int], dict[str, Any]] = {}
+        self.texts: dict[tuple[str, int], str] = {}  # idea text per version, set by the tests
         self.changed = asyncio.Event()  # set on every emitted event; tests wait on it, not sleep
 
     async def ping(self) -> None: ...
@@ -65,7 +66,7 @@ class FakeStore:
         self.steps.append((state, status))
 
     async def idea_text(self, idea_id: str, version: int) -> str | None:
-        return "idea text"
+        return self.texts.get((idea_id, version))
 
     async def structured(self, idea_id: str, version: int) -> dict[str, Any] | None:
         return self.struct.get((idea_id, version))

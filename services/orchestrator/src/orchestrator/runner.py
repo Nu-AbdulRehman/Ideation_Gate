@@ -147,6 +147,8 @@ class Runner:
         ctx.spent["tokens"] += tokens
         ctx.spent["usd"] = round(ctx.spent["usd"] + usd, 6)
         ctx.spent["pages"] += pages
+        # Pages are gated by M12 before a deep search and counted by M5 per run; this method
+        # only enforces tokens and cost.
         # The live panel shows spend against the budget as it grows (U3).
         await self.store.emit(ctx.run_id, "cost", {
             "spent_usd": ctx.spent["usd"], "budget_usd": self._limit(ctx, "max_cost_usd"),
@@ -182,7 +184,8 @@ class Runner:
             self._remember(ctx.run_id, pending["id"], value)
             return value
         except TimeoutError as exc:
-            raise RunStopped("FAILED", "no answer in 15 minutes; run it again") from exc
+            minutes = self.wait_timeout_s / 60
+            raise RunStopped("FAILED", f"no answer in {minutes:.0f} minutes; run it again") from exc
         finally:
             self.waiters.pop(ctx.run_id, None)
             await self.store.update_run(ctx.run_id, **{pending_field: None})

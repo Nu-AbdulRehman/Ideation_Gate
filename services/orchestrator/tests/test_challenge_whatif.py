@@ -105,3 +105,27 @@ async def test_a_dimension_the_version_never_scored_fails_readably(api, net, sto
     await finish(api)
     assert store.runs["run_2"]["state"] == "FAILED"
     assert "no risk score" in store.runs["run_2"]["result"]["error"]
+
+
+async def test_skeptic_and_critic_spend_is_charged_to_the_challenge_run(api, net, store):
+    store.struct[("idea_1", 1)] = {
+        "verdict_input": {"idea_id": "idea_1", "version": 1, "run_id": "run_1",
+                          "scores": [{"dimension": "demand_pain", "score": 3.0, "confidence": 0.8,
+                                      "evidence_ids": [], "features": {}, "reason": "r",
+                                      "rubric_version": "demand_pain@v1", "model": "m"}]},
+        "verdict": {"verdict": "GO"}, "idea": {"title": "t", "summary": "s"}, "evidence": []}
+    net.usage = {"tokens": 1000, "usd": 0.002}
+    await api.post("/ideas/idea_1/challenge", json={
+        "run_id": "run_2", "version": 1, "dimension": "demand_pain", "claim_index": 0})
+    await finish(api)
+    # one skeptic call and one critic /check, 1000 tokens each
+    assert store.runs["run_2"]["spent"]["tokens"] == 2000
+
+
+async def test_a_challenge_or_whatif_start_for_another_kind_of_run_is_refused(api, net, store):
+    r = await api.post("/ideas/idea_1/challenge", json={
+        "run_id": "run_1", "version": 1, "dimension": "risk", "claim_index": 0})  # a validate row
+    assert r.status_code == 409
+    r = await api.post("/ideas/idea_1/whatif", json={
+        "run_id": "run_2", "version": 1, "new_version": 2, "change_index": 0})  # a challenge row
+    assert r.status_code == 409

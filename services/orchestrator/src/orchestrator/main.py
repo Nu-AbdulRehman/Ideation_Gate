@@ -154,6 +154,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     @app.post("/ideas/{idea_id}/challenge", status_code=202)
     async def challenge(idea_id: str, body: ChallengeBody) -> dict[str, str]:
         row = await known_run(body.run_id)
+        if row["kind"] != "challenge":
+            raise HTTPException(409, "that run belongs to something else")
         if row["state"] != "PENDING":
             return {"run_id": body.run_id}
         payload = body.model_dump()
@@ -167,6 +169,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
     @app.post("/ideas/{idea_id}/whatif", status_code=202)
     async def whatif(idea_id: str, body: WhatIfBody) -> dict[str, str]:
         row = await known_run(body.run_id)
+        if row["kind"] != "whatif":
+            raise HTTPException(409, "that run belongs to something else")
         if row["state"] != "PENDING":
             return {"run_id": body.run_id}
         payload = body.model_dump()
