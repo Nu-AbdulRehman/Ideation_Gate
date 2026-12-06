@@ -64,6 +64,24 @@ The `critic:a6f983b` image (the #44 merge) was deployed alone, and the readings 
 
 `/check` spends its time waiting on M5 and Groq, so its CPU stays near idle. Each call reported `usage` of 613–1,125 tokens, about $0.0002–0.0004.
 
+## Measurement 5 — 2026-12-06, scorer, validators, orchestrator and agents in k3d
+
+Images built at `dev` 9c770f6, deployed with the `demo` overlay next to the real kb (11,532 cards),
+analyst, Postgres and Redis. Load came from a python client inside the gateway pod; `kubectl top`
+was sampled every 3 s. **What this does not cover:** there is no `scorer-lora` model and no Groq
+key on this machine yet, so the scorer, agents and validators ran their error and abstention paths,
+and no full Validate run was done. Re-measure after a real run (below).
+
+| container | load | idle | peak CPU | peak memory | latency | set request | set limit |
+|---|---|---|---|---|---|---|---|
+| scorer | 120 `/score` at 8 in parallel (no model: hosted fallback refused) | 1m / 40Mi | 6m | 47Mi | 3.5 s each (waiting on upstream) | 50m / 64Mi | 500m / 192Mi |
+| validators | 40 `/score/demand` at 4 in parallel (real kb and analyst, scorer abstains) | 1m / 39Mi | 10m | 41Mi | p50 2.3 s | 50m / 64Mi | 500m / 192Mi |
+| agents | 150 `/gaps` at 8 in parallel (kb complaints search, model call refused: 502) | 2m / 40Mi | 45m | 43Mi | 1.0 s each | 50m / 64Mi | 500m / 192Mi |
+| orchestrator | 3,000 `GET /runs/<unknown>` at 16 in parallel (a Postgres read each) | 1m / 55Mi | 86m | 56Mi | p50 22 ms, p95 79 ms | 100m / 96Mi | 500m / 192Mi |
+
+Memory is flat in all four (no cache, no model in the process); limits are about 3-4x the peak
+for memory and 5x for CPU, which throttles but never kills.
+
 ## To do before the report
 
 Re-run on the dev cluster with the snapshot loaded and a few real Validate runs, then update
