@@ -48,6 +48,7 @@ class FakeStore:
         self.events: list[tuple[str, str, dict[str, Any]]] = []
         self.verdicts: list[tuple[str, int, dict[str, Any]]] = []
         self.struct: dict[tuple[str, int], dict[str, Any]] = {}
+        self.changed = asyncio.Event()  # set on every emitted event; tests wait on it, not sleep
 
     async def ping(self) -> None: ...
 
@@ -79,6 +80,7 @@ class FakeStore:
 
     async def emit(self, run_id: str, event: str, data: dict[str, Any]) -> None:
         self.events.append((run_id, event, data))
+        self.changed.set()
 
     async def fail_in_flight(self, reason: str) -> list[str]:
         return []
@@ -103,6 +105,7 @@ class Net:
         self.intake_raw: list[str] = []
         self.gate = {"decision": "ok", "remaining": {}, "reason": ""}
         self.check_supported = True
+        self.usage: dict[str, Any] | None = None  # reported by scorers, agents and the checker
         self.objections = [{"objection_id": "o1", "dimension": "demand_pain",
                             "claim": "only forum posts", "evidence_ids": [E[0]]}]
 
@@ -121,7 +124,10 @@ class Net:
         if name == "risk":
             extras = {"risk_flags": [{"flag": "legal", "evidence_ids": [E[0], "card_ffffffff#c9"],
                                       "note": "n"}]}
-        return {"scores": scores, "extras": extras, "evidence_ids": [E[0], E[1]]}
+        out = {"scores": scores, "extras": extras, "evidence_ids": [E[0], E[1]]}
+        if self.usage:
+            out["usage"] = self.usage
+        return out
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         host, path = req.url.host, req.url.path
@@ -153,14 +159,20 @@ class Net:
             return httpx.Response(200, json=self.gate)
         if host == "critic":
             cid = body["claims"][0]["id"]
-            return httpx.Response(200, json={"results": [{
+            out = {"results": [{
                 "id": cid, "supported": self.check_supported,
                 "verdict": "supported" if self.check_supported else "unsupported",
-                "reason": "r", "valid_ids": body["claims"][0]["evidence_ids"]}]})
+                "reason": "r", "valid_ids": body["claims"][0]["evidence_ids"]}]}
+            if self.usage:
+                out["usage"] = self.usage
+            return httpx.Response(200, json=out)
         if host == "scouts":
             return httpx.Response(200, json={"max_pages": 6, "results": []})
         if host == "agents":
-            return httpx.Response(200, json={"objections": self.objections})
+            out = {"objections": self.objections}
+            if self.usage:
+                out["usage"] = self.usage
+            return httpx.Response(200, json=out)
         raise AssertionError(f"unexpected call {host}{path}")
 
     @staticmethod

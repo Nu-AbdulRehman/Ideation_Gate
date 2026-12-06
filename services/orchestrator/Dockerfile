@@ -12,7 +12,7 @@ RUN useradd --create-home --uid 10001 app
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY services/orchestrator/src/ ./src/
-COPY config/budgets.yaml config/verdict.yaml ./config/
+COPY config/budgets.yaml config/verdict.yaml config/orchestrator.yaml ./config/
 COPY prompts/intake@v1.yaml ./prompts/intake@v1.yaml
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     BUDGETS_CONFIG=/app/config/budgets.yaml VERDICT_CONFIG_PATH=/app/config/verdict.yaml INTAKE_PROMPT=/app/prompts/intake@v1.yaml

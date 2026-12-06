@@ -23,9 +23,6 @@ log = logging.getLogger("orchestrator")
 SCORERS = ("demand", "compdiff", "feasibility", "risk")
 SCORER_DIMS = {"demand": ("demand_pain",), "compdiff": ("competition", "differentiation"),
                "feasibility": ("feasibility", "learning"), "risk": ("risk",)}
-SCOUT_ESTIMATE_PAGES = 6
-MAX_QUESTIONS = 2
-
 
 def one_line(text: str) -> str:
     return " ".join(str(text).split())
@@ -45,7 +42,7 @@ def parse_intake(raw: str) -> dict[str, str]:
             "customer": one_line(data.get("customer") or "")[:300]}
 
 
-def questions_for(intake: dict[str, str]) -> list[dict[str, str]]:
+def questions_for(intake: dict[str, str], limit: int) -> list[dict[str, str]]:
     """Code decides what to ask: only fields that feed a gate or a feature (U5), at most 2.
     Customer feeds the duplicate gate; the problem feeds evidence search and demand."""
     out = []
@@ -53,13 +50,15 @@ def questions_for(intake: dict[str, str]) -> list[dict[str, str]]:
         out.append({"field": "customer", "text": "Who is this for? A few words are enough."})
     if not intake["problem"]:
         out.append({"field": "problem", "text": "What problem does it solve for them?"})
-    return out[:MAX_QUESTIONS]
+    return out[:limit]
 
 
 class Workflows:
     def __init__(self, runner: Runner, store: Store, up: Upstreams, intake_prompt: dict[str, Any],
-                 evidence_gate: dict[str, int], rubric_set: str) -> None:
+                 evidence_gate: dict[str, int], rubric_set: str,
+                 scout_pages: int = 6, max_questions: int = 2) -> None:
         self.r, self.store, self.up = runner, store, up
+        self.scout_pages, self.max_questions = scout_pages, max_questions
         self.prompt = intake_prompt
         self.gate = evidence_gate
         self.rubric_set = rubric_set
@@ -76,7 +75,7 @@ class Workflows:
             intake = await self._intake(ctx, text)
 
         answers: dict[str, str] = {}
-        qs = questions_for(intake)
+        qs = questions_for(intake, self.max_questions)
         if qs:
             async with self.r.step(ctx, "CLARIFY", "intake"):
                 pass
@@ -112,8 +111,11 @@ class Workflows:
             verdict = await self.up.verdict(verdict_input, run_id)
 
         async with self.r.step(ctx, "CARD", "m3"):
-            return await self._card(idea_id, version, run_id, verdict, verdict_input, items,
-                                    extras, idea, evidence)
+            result = await self._card(idea_id, version, run_id, verdict, verdict_input, items,
+                                      extras, idea, evidence)
+            # The gateway's cache never stores a result degraded by an outage or a bad answer.
+            result.update({f: True for f in sorted(ctx.flags)})
+            return result
 
     async def _intake(self, ctx: Ctx, text: str) -> dict[str, str]:
         msgs = [{"role": "system", "content": self.prompt["system"]},
@@ -139,7 +141,7 @@ class Workflows:
         if self._enough(items):
             return items
         # Below the evidence gate: a deeper search costs pages, so M12 decides (U4).
-        estimate = {"pages": SCOUT_ESTIMATE_PAGES, "tokens": 0, "usd": 0.0}
+        estimate = {"pages": self.scout_pages, "tokens": 0, "usd": 0.0}
         gate = await self.up.budget_gate(ctx.run_id, "deep_search", estimate, ctx.spent)
         go = gate["decision"] == "ok"
         if gate["decision"] == "needs_approval":
@@ -150,12 +152,14 @@ class Workflows:
             go = decision == "approve"
         if go:
             try:
-                await self.up.scout(query, SCOUT_ESTIMATE_PAGES, ctx.run_id)
-                await self.r.charge(ctx, pages=SCOUT_ESTIMATE_PAGES)
-                await self.store.emit(ctx.run_id, "tool", {"tool": "scout", "pages": 6})
+                await self.up.scout(query, self.scout_pages, ctx.run_id)
+                await self.r.charge(ctx, pages=self.scout_pages)
+                await self.store.emit(ctx.run_id, "tool",
+                                      {"tool": "scout", "pages": self.scout_pages})
                 items = await self.up.search(query, 30, ctx.run_id)
             except UpstreamError:  # continue with what we have; the verdict says what's missing
                 log.warning("run %s: on-demand scout failed", ctx.run_id)
+                ctx.flags.add("source_outage")  # thin evidence from an outage is not cached
         return items
 
     def _enough(self, items: list[dict[str, Any]]) -> bool:
@@ -177,12 +181,16 @@ class Workflows:
                 return None  # that dimension abstains (M3 design §9)
 
         results = await asyncio.gather(*(one(n) for n in SCORERS))
+        for res in results:  # what the scorers spent (hosted fallback, component step) counts
+            if res is not None:
+                await self.r.charge_usage(ctx, res.get("usage"))
         scores: dict[str, dict[str, Any]] = {}
         extras: dict[str, Any] = {}
         ids: list[str] = []
         for name, res in zip(SCORERS, results, strict=True):
             if res is None:
                 await self.store.emit(ctx.run_id, "tool", {"tool": name, "error": "unavailable"})
+                ctx.flags.add("fallback_errored")  # a scorer and its fallback both failed
                 for d in SCORER_DIMS[name]:
                     scores[d] = abstained(d, self.rubric_set, "scorer unavailable")
                 continue
@@ -191,7 +199,9 @@ class Workflows:
             extras.update(res.get("extras") or {})
             ids += res.get("evidence_ids") or []
         for d in DIMENSIONS:  # a validator that skipped a dimension must not break the verdict
-            scores.setdefault(d, abstained(d, self.rubric_set, "no score returned"))
+            if d not in scores:
+                ctx.flags.add("validation_failed")
+                scores[d] = abstained(d, self.rubric_set, "no score returned")
         return scores, extras, ids
 
     @staticmethod
@@ -234,20 +244,28 @@ class Workflows:
         version, dim = int(body["version"]), body["dimension"]
         saved = await self._saved(idea_id, version)
         vin, evidence = saved["verdict_input"], saved.get("evidence", [])
-        score = next(s for s in vin["scores"] if s["dimension"] == dim)
+        score = next((s for s in vin["scores"] if s["dimension"] == dim), None)
+        if score is None:
+            raise RunStopped("FAILED", f"that version has no {dim} score to challenge")
         async with self.r.step(ctx, "SKEPTIC", "agents"):
             data = await self.up.agents("/skeptic", {
                 "idea": saved["idea"], "dimension": dim, "score": score,
                 "evidence": evidence, "run_id": ctx.run_id}, ctx.run_id)
+            await self.r.charge_usage(ctx, data.get("usage"))
             objections = data.get("objections") or []
             if not objections:
                 return {"verdict": saved["verdict"], "applied": [], "ignored": [],
                         "note": "no objection was raised"}
-            chosen = objections[int(body.get("claim_index", 0)) % len(objections)]
+            index = int(body.get("claim_index", 0))
+            if not 0 <= index < len(objections):  # never silently pick a different objection
+                raise RunStopped("FAILED", f"there is no objection number {index + 1}")
+            chosen = objections[index]
         async with self.r.step(ctx, "CRITIC", "critic"):
-            checked = (await self.up.check([{"id": chosen["objection_id"], "text": chosen["claim"],
-                                             "evidence_ids": chosen["evidence_ids"]}],
-                                           ctx.run_id))[0]
+            results, usage = await self.up.check(
+                [{"id": chosen["objection_id"], "text": chosen["claim"],
+                  "evidence_ids": chosen["evidence_ids"]}], ctx.run_id)
+            await self.r.charge_usage(ctx, usage)
+            checked = results[0]
         if not checked["supported"]:  # unsupported objections are discarded (D§5.3)
             return {"verdict": saved["verdict"], "applied": [],
                     "ignored": [{"objection_id": chosen["objection_id"],
