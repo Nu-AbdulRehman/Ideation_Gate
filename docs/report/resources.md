@@ -52,6 +52,18 @@ what-if (up to ~270 engine evaluations). Readings are from `kubectl top`.
 Memory doesn't grow with load (pure computation, no cache). The CPU limit sits above the
 measured peak, so 8 concurrent verdicts aren't throttled.
 
+## Measurement 4 — 2026-12-06, critic (M12) in k3d
+
+The `critic:a6f983b` image (the #44 merge) was deployed alone, and the readings are from `kubectl top`. Two loads were run:
+- 1,000 `POST /input-rail` calls at 8 in parallel, with a 2 KB text containing a phone number and an injection phrase;
+- 5 real `POST /check` calls, citing kb evidence and calling Groq `gpt-oss-120b` through M5.
+
+| container | idle | peak CPU | peak memory | latency | set request | set limit |
+|---|---|---|---|---|---|---|
+| critic | 6m / 45Mi | 136m (rail load) | 47Mi (flat) | rail p50 281 ms, p95 402 ms; /check about 1.2 s each | 50m / 64Mi | 500m / 192Mi |
+
+`/check` spends its time waiting on M5 and Groq, so its CPU stays near idle. Each call reported `usage` of 613–1,125 tokens, about $0.0002–0.0004.
+
 ## To do before the report
 
 Re-run on the dev cluster with the snapshot loaded and a few real Validate runs, then update
