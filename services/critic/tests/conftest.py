@@ -28,6 +28,8 @@ class Fakes:
         self.answers: list[str] = []
         self.llm_calls: list[dict[str, Any]] = []
         self.down: set[str] = set()
+        self.limited = 0  # this many /llm calls answer 429 first (M5's rate limit)
+        self.retry_after = "7"
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         body = json.loads(req.content)
@@ -38,6 +40,10 @@ class Fakes:
                      for i in body["ids"] if i in self.kb_quotes]
             return httpx.Response(200, json={"items": items, "missing": []})
         self.llm_calls.append(body)
+        if self.limited:
+            self.limited -= 1
+            return httpx.Response(429, headers={"Retry-After": self.retry_after},
+                                  json={"error": "rate_limited"})
         content = self.answers.pop(0)
         return httpx.Response(200, json={"model": "m", "content": content, "tokens_in": 1,
                                          "tokens_out": 1, "cost_usd": 0, "latency_ms": 1})
@@ -55,4 +61,10 @@ def fakes() -> Fakes:
 @pytest.fixture
 def client(fakes: Fakes) -> TestClient:
     http = httpx.AsyncClient(transport=httpx.MockTransport(fakes))
-    return TestClient(create_app(settings(), http))
+    app = create_app(settings(), http)
+    app.state.slept = []
+
+    async def no_wait(s: float) -> None:  # record the wait instead of sleeping (G§7)
+        app.state.slept.append(s)
+    app.state.checker.sleep = no_wait
+    return TestClient(app)

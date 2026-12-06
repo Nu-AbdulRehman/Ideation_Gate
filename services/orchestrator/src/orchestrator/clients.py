@@ -12,9 +12,10 @@ from contracts import LLMMessage, LLMRequest
 
 
 class UpstreamError(RuntimeError):
-    def __init__(self, name: str, detail: str = "") -> None:
+    def __init__(self, name: str, detail: str = "", rate_limited: bool = False) -> None:
         super().__init__(f"{name}: {detail}" if detail else name)
         self.name = name
+        self.rate_limited = rate_limited  # a 429: the hosted model's limit, not an outage (#75)
 
 
 class Upstreams:
@@ -32,7 +33,8 @@ class Upstreams:
             resp = await call(self.client, "POST", f"{self.urls[service]}{path}", json=body,
                               headers=headers, timeout=self.timeouts[timeout])
             if resp.status_code >= 400:
-                raise UpstreamError(service, f"HTTP {resp.status_code}")
+                raise UpstreamError(service, f"HTTP {resp.status_code}",
+                                    rate_limited=resp.status_code == 429)
             return resp.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise UpstreamError(service, type(exc).__name__) from exc

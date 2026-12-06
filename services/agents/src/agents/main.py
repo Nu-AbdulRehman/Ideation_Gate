@@ -89,8 +89,8 @@ def create_app(settings: Settings | None = None,
     http = client or httpx.AsyncClient(timeout=s.timeout_s)
     effort = comp.load_effort(s.effort_config)
     kb = KB(http, s.kb_url)
-    agents = {n: Agent(http, s.tools_url, s.agent_model, _load(s.prompts_dir / f"{n}@v1.yaml"),
-                       s.fallback_model)
+    agents = {n: Agent(http, s.tools_url, s.agent_model,
+                       _load(s.prompts_dir / f"{s.prompts[n]}.yaml"), s.fallback_model)
               for n in ("ideator", "gap_analyst", "skeptic")}
 
     def metered() -> dict[str, float]:

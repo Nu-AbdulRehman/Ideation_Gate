@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Profile } from "./api";
 import { LiveRunPanel } from "./components/LiveRunPanel";
 import { Auth } from "./pages/Auth";
+import { Discover, MAX_IDEAS } from "./pages/Discover";
 import { CompareTable, verdictLabel } from "./pages/History";
 import { ProfileForm, validateProfile } from "./pages/Profile";
 
@@ -318,5 +319,15 @@ describe("Nav", () => {
     expect(await screen.findByRole("button", { name: "Log out" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Register" })).toBeNull();
+  });
+});
+
+describe("Discover", () => {
+  it("never offers more ideas than M3 validates (#81)", () => {
+    render(<MemoryRouter><Discover /></MemoryRouter>);
+    const box = screen.getByLabelText(/how many/i) as HTMLInputElement;
+    expect(box.max).toBe(String(MAX_IDEAS));
+    fireEvent.change(box, { target: { value: "10" } });
+    expect(box.value).toBe(String(MAX_IDEAS));
   });
 });
