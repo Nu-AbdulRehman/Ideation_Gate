@@ -28,6 +28,13 @@ class RedisStore:
     async def put_json(self, key: str, value: Any, ttl: int) -> None:
         await self.r.set(key, json.dumps(value, sort_keys=True), ex=ttl)
 
+    async def exists(self, key: str) -> bool:
+        return bool(await self.r.exists(key))
+
+    async def delete_matching(self, pattern: str) -> int:
+        keys = [k async for k in self.r.scan_iter(match=pattern, count=200)]
+        return int(await self.r.delete(*keys)) if keys else 0
+
     async def hit(self, scope: str, limit: int, window_s: int = 60) -> float:
         """Count one request in a fixed window; 0 if allowed, else seconds to wait.
         ponytail: fixed window allows 2×limit at an edge; sliding log if that matters."""
