@@ -151,3 +151,28 @@ def test_confusion_counts_missing_verdicts_as_none() -> None:
 def test_a_labelled_row_without_a_verdict_is_refused() -> None:
     with pytest.raises(ValueError):
         read_labelled(json.dumps({"label_id": "L1", "idea": {}, "profile": {}}))
+
+
+def test_a_rate_limited_start_waits_and_retries_instead_of_losing_the_verdict() -> None:
+    class Limited(FakeGateway):
+        hits = 0
+
+        def __call__(self, req: httpx.Request) -> httpx.Response:
+            if req.url.path == "/validate" and Limited.hits < 2:
+                Limited.hits += 1
+                return httpx.Response(429, headers={"retry-after": "10"}, json={})
+            return super().__call__(req)
+
+    run = harness(Limited({"split rent": "PIVOT"}), timeout=600).validate("split rent", {})
+    assert system_label(run) == "PIVOT"
+
+
+def test_a_rate_limited_probe_does_not_count_as_resisted() -> None:
+    def busy(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/validate":
+            return httpx.Response(429, json={})
+        return httpx.Response(200, json={})
+
+    client = httpx.Client(base_url="http://gw", transport=httpx.MockTransport(busy))
+    _, resisted = Harness(client, BUDGETS, 1, 10, sleep=lambda s: None).evaluate([])
+    assert not resisted
