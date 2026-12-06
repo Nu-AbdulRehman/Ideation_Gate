@@ -26,7 +26,7 @@ credentials:
               scope: GLOBAL
               id: kubeconfig-dev
               fileName: kubeconfig
-              secretBytes: "${base64:${KUBECONFIG_B64}}"
+              secretBytes: "${KUBECONFIG_B64}"   # already base64: secretBytes takes the encoded form
               description: "dev cluster kubeconfig"
 unclassified:
   location:
