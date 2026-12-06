@@ -27,7 +27,7 @@ def esc(text: str) -> str:
 
 def inline(text: str) -> str:
     out, i = [], 0
-    pat = re.compile(r"`([^`]+)`|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|\[([^\]]+)\]\(([^)]+)\)|~~([^~]+)~~")
+    pat = re.compile(r"`([^`]+)`|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*|\[([^\]]+)\]\(([^)]+)\)|~~([^~]+)~~")  # noqa: E501 (one regex)
     for m in pat.finditer(text):
         out.append(esc(text[i:m.start()]))
         if m.group(1) is not None:
@@ -70,7 +70,7 @@ def convert(md: str, first_heading_is_title: bool = False) -> str:
                 j += 1
             out.append("#raw(block: true, " + typst_str("\n".join(lines[i + 1:j])) + ")\n")
             i = j + 1
-        elif ln.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|?$", lines[i + 1]):
+        elif ln.startswith("|") and i + 1 < len(lines) and re.match(r"^\|[\s:|-]+\|?$", lines[i + 1]):  # noqa: E501
             rows, j = [], i
             while j < len(lines) and lines[j].startswith("|"):
                 if j != i + 1:
@@ -105,7 +105,7 @@ def figures() -> str:
     for m in re.finditer(r"^\| `([^`]+\.png)` \| (.*?) \|?$", readme, re.M):
         name, cap = m.group(1), m.group(2).rstrip("| ")
         if (HERE / "screenshots" / name).exists():
-            out.append(f'#figure(image("screenshots/{name}", width: 90%), caption: [{inline(cap)}])\n')
+            out.append(f'#figure(image("screenshots/{name}", width: 90%), caption: [{inline(cap)}])\n')  # noqa: E501
     return "".join(out)
 
 
