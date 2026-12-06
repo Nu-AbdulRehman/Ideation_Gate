@@ -39,6 +39,7 @@ Notes for the final version:
 | 0009 | Groq models: gpt-oss-120b / 20b with `reasoning_effort: low` | PROPOSED on `dev`; DECIDED in #50 |
 | 0010 | Log entries in PR descriptions, batched into the logs by a log-only PR | DECIDED (Member 1); Member 2's confirmation in #50 |
 | 0011 | Retrieval variant `hybrid_rerank` and its stored baseline on an 850-card frozen sample | DECIDED, measured; Member 2's confirmation in #50 |
+| 0013 | Groq stays on the free tier (constraint); budgets set from measured token use | DECIDED |
 
 Before submission, every record should read DECIDED, with any change of mind recorded in the record itself.
 
@@ -54,7 +55,7 @@ These are limits that still hold, not every bug that was fixed. The failure log 
   - **kb search cost.** A kb search is a CPU burst of about 1.3 s (cross-encoder rerank), and the pod peaks at 2.3 cores. The CPU request is set below that peak on purpose (`resources.md`, measurement 2).
   - **Ties at the top-n cut.** Results that tie exactly at the boundary of the HNSW top-n are still cut by the index; ordering within the top-n is strict (#32).
 - **Models**
-  - **Groq free tier.** 200k tokens a day and 8k tokens a minute per model. That's one or two full Discover runs a day at the 120k-token budget, unless the account is upgraded (decision 0009).
+  - **Groq free tier (constraint, decision 0013).** The account cannot be upgraded. 200k tokens a day and 8k tokens a minute per model: about one full Discover run a day at the 120k-token budget, and live Discover takes minutes. The demo serves prepared Validate results from the versioned cache, with one live Validate and at most one live Discover.
   - **Effort sizes are unmeasured.** `config/effort.yaml` (S 8 / M 20 / L 45 / XL 90 h, ×1.3) has no calibration yet. In the first labelling run the median plan was 310 h, so most margins were negative.
   - **Label skew.** In the first labelling run (400 draft rows), demand_pain abstained on 44 of 67 rows and feasibility on 38 of 67.
   - **Labelled-set coverage.** 12 of Member 1's 32 labels are INSUFFICIENT_EVIDENCE and only 3 GO, because several drafted ideas sit in niches the kb barely covers (plain-SQL check, #58). Tuning `T_go` on 3 GO cases is weak.

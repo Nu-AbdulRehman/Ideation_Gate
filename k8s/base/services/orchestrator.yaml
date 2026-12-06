@@ -1,0 +1,47 @@
+# M3 Orchestrator: Validate, Challenge, What-if and Discover state machines with budgets.
+# Writes runs to the app database; sequences every other module over Service DNS. No internet.
+# Gate numbers come from the same verdict-config ConfigMap M11 reads.
+apiVersion: v1
+kind: Service
+metadata: { name: orchestrator, labels: { app: orchestrator } }
+spec:
+  selector: { app: orchestrator }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: orchestrator, labels: { app: orchestrator } }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: orchestrator } }
+  template:
+    metadata: { labels: { app: orchestrator } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      containers:
+        - name: orchestrator
+          image: ideagate/orchestrator:unset
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          env:
+            - name: APP_DATABASE_URL
+              valueFrom: { secretKeyRef: { name: db-credentials, key: APP_DATABASE_URL } }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/ideagate, readOnly: true }
+            - { name: verdict, mountPath: /etc/verdict, readOnly: true }
+          startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5, failureThreshold: 24 }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
+          # MEASURE: requests/limits from `kubectl top` under load (CLAUDE.md §1.16), not yet set.
+          resources:
+            requests: { cpu: MEASURE, memory: MEASURE }
+            limits: { cpu: MEASURE, memory: MEASURE }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: config, configMap: { name: ideagate-config } }
+        - { name: verdict, configMap: { name: verdict-config } }

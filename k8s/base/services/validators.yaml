@@ -1,0 +1,41 @@
+# M9 Validators: four parallel scorers. Calls kb, analyst, scorer and M5 /llm only; no internet.
+# effort.yaml and analyst.yaml come from the ConfigMap (tunables never in code, CLAUDE.md §3).
+apiVersion: v1
+kind: Service
+metadata: { name: validators, labels: { app: validators } }
+spec:
+  selector: { app: validators }
+  ports: [{ name: http, port: 8000, targetPort: 8000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: validators, labels: { app: validators } }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: validators } }
+  template:
+    metadata: { labels: { app: validators } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 }
+      containers:
+        - name: validators
+          image: ideagate/validators:unset
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: endpoints } }]
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/ideagate, readOnly: true }
+          startupProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 5, failureThreshold: 24 }
+          readinessProbe: { httpGet: { path: /ready, port: 8000 }, periodSeconds: 10, timeoutSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8000 }, periodSeconds: 20, timeoutSeconds: 3 }
+          # MEASURE: requests/limits from `kubectl top` under load (CLAUDE.md §1.16), not yet set.
+          resources:
+            requests: { cpu: MEASURE, memory: MEASURE }
+            limits: { cpu: MEASURE, memory: MEASURE }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                             capabilities: { drop: [ALL] } }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: config, configMap: { name: ideagate-config } }
