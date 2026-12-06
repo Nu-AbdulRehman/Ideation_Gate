@@ -98,6 +98,16 @@ Groq tokens per run, from the M13 traces (decision 0013):
 
 With the scorer on the fallback, one Validate sends its dimension calls together and goes over the free tier's 8k tokens/min. M5 `/llm` answered 429 and 502, 4 of 6 dimensions abstained, and the verdict was INSUFFICIENT_EVIDENCE, as §1.5 requires. A full Validate needs the local scorer; on the fallback it needs about 11k tokens. Discover fits about 13 runs in the 200k tokens/day. (Feasibility's `no component plan` in this run was the Groq 400 fixed in #66.)
 
+## Measurement 7 — 2026-12-06, the evaluation Job (M13) in k3d
+
+One full run (`evaluation-2565c43`, 32 labelled ideas plus the injection probe, 24 minutes). There were 46 `kubectl top` samples, with the Job pod mostly waiting on the gateway. Peak: 53m CPU, 23Mi. Set to 53m / 32Mi requests and 212m / 64Mi limits (4× CPU, 2× memory, as for the services) in `k8s/jobs/evaluation.yaml` (#61).
+
+Hosted calls in the same run, from the M5 metrics:
+- Gemini: 257 calls.
+- Limiter queue: 43 calls waited past 15 s and moved to the Groq backup, and 12 of those got Groq 429s.
+
+M5's Gemini bucket now takes a burst of 5 per 20 s, still 15 a minute (#80).
+
 ## To do before the report
 
 Re-run on the dev cluster with the snapshot loaded and a few real Validate runs, then update
