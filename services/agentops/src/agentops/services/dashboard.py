@@ -45,7 +45,7 @@ def render(s: dict[str, Any]) -> str:
         ("Cost per verdict", _fmt(s["cost_per_verdict"], money=True),
          f"mean over {s['verdict_runs']} finished runs"),
         ("Cache hit rate", _fmt(s["cache_hit_rate"], pct=True), "tool and model calls"),
-        ("Scorer fallback rate", _fmt(fb["scorer"], pct=True), "fine-tuned model → Groq"),
+        ("Scorer fallback rate", _fmt(fb["scorer"], pct=True), "fine-tuned model → hosted"),
         ("Agent fallback rate", _fmt(fb["agents"], pct=True), "primary → fallback"),
         ("Blocked injections", str(s["blocked_injections"]), "sentences removed by M5"),
     ]
