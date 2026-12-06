@@ -1,0 +1,12 @@
+# 0013 — The Groq account stays on the free tier
+
+| | |
+|---|---|
+| **Title** | Run the demo and every evaluation inside Groq's free-tier limits |
+| **Status** | DECIDED (Member 1, 2026-12-06). This is a project constraint, not a preference: the team cannot move the account to the paid Developer tier. It replaces the "upgrade before the demo" option in decision 0009's Cost row. |
+| **Context** | Decision 0009 puts the agents, critic, intake, M9 component step and the M10 fallback on `openai/gpt-oss-120b`, and the `cheap` role on `gpt-oss-20b`. Free-tier limits per model: 8,000 tokens a minute, 30 requests a minute, 1,000 requests a day and 200,000 tokens a day. A run's budget allows 120,000 tokens (`config/budgets.yaml`), so one or two full Discover runs could use a day's quota, and parallel calls (M9's four scorers) can exceed the per-minute cap. |
+| **Options** | (1) Upgrade to the Developer tier: **not possible** (constraint). (2) Stay on the free tier, measure real token use per run, and set budgets and limits so a Validate run and one Discover run fit the quotas. (3) Move the hosted roles to another free provider: needs a new M5 client, keys and a fresh comparison, and the G§6.3 hosted column was planned on Groq. |
+| **Decision** | (2). The fine-tuned scorer stays local on Ollama (CLAUDE.md §1.9), so Validate scoring uses no Groq tokens unless it falls back. Token use per run is measured from M13 traces in the next cluster session; budgets change only after that measurement, in the same PR, citing this record. For the demo, Validate results are prepared in advance and served from the versioned verdict cache (§1.11), with one live Validate and at most one live Discover. |
+| **Why** | (2) keeps the agreed models and the measured `reasoning_effort: low` savings (0009), and needs no new code. (3) costs a new client and a new evaluation for no gain in limits we can count on. Running out of quota already degrades safely: a 429 or an exhausted model ends in a fallback, an abstention or "try again", never a guessed verdict or a 5xx (§1.5, §1.9). |
+| **Cost** | Live Discover is slow (the 8k-tokens-a-minute cap stretches a run to minutes) and limited to about one a day. The evaluation harness (33 Validate runs, #61) must be spread out, or run when no demo is planned that day. The G§6.3 hosted column is measured on a small sample. Known limit in the report. |
+| **AI use** | Claude Code summarised the limits from decision 0009 and drafted this record. Member 1 stated the constraint (no upgrade) and chose option (2). |
