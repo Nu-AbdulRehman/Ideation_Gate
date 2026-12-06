@@ -198,3 +198,12 @@ def test_model_names_come_from_config_models_yaml(monkeypatch):
     monkeypatch.setenv("MODELS_CONFIG", str(REPO / "config" / "models.yaml"))
     s = load_settings()
     assert (s.ollama_model, s.fallback_model) == ("scorer-lora", "openai/gpt-oss-120b")
+
+
+def test_usage_reports_what_the_hosted_fallback_spent_and_zero_for_local(make):
+    c, _, _ = make([good(3.0)])
+    assert c.post("/score", json=body()).json()["usage"] == {"tokens": 0, "usd": 0.0}
+    c, _, _ = make([BackendError("down")])  # Hosted() answers with 1 + 1 tokens, cost 0
+    r = c.post("/score", json=body()).json()
+    assert r["usage"] == {"tokens": 2, "usd": 0.0}
+    DimensionScore.model_validate(r)  # still a valid contract object

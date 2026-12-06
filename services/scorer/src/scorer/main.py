@@ -5,16 +5,17 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from common.app import make_app
-from contracts import Dimension, DimensionScore
+from contracts import Dimension
 from scorer.backends import Backend, LlamaCppBackend, OllamaBackend
 from scorer.config import Settings, load_settings
-from scorer.service import Scorer, load_rubrics
+from scorer.service import USAGE, Scorer, load_rubrics
 
 log = logging.getLogger("scorer")
 
@@ -76,11 +77,15 @@ def create_app(settings: Settings | None = None, backend: Backend | None = None,
                    lifespan=lifespan)
 
     @app.post("/score")
-    async def score(body: ScoreBody) -> DimensionScore:
+    async def score(body: ScoreBody) -> dict[str, Any]:
         if not scorer.known(body.rubric_version):
             raise HTTPException(422, f"unknown rubric {body.rubric_version}")
         if not body.rubric_version.startswith(body.dimension + "@"):
             raise HTTPException(422, "rubric does not belong to this dimension")
-        return await scorer.score(body.model_dump())
+        usage = {"tokens": 0, "usd": 0.0}
+        USAGE.set(usage)
+        result = await scorer.score(body.model_dump())
+        # The score is a DimensionScore; `usage` is an addition (G§1) the caller may charge.
+        return {**result.model_dump(mode="json"), "usage": usage}
 
     return app

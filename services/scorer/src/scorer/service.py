@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import time
 from pathlib import Path
@@ -25,6 +26,10 @@ FALLBACKS = Counter("fallbacks_total", "Fallbacks to the hosted model", ["reason
 ABSTAINED = Counter("score_abstained_total", "Abstentions", ["reason"])
 
 log = logging.getLogger("scorer")
+# What the hosted fallback spent on this request: {"tokens": n, "usd": x}. The route sets a
+# fresh dict per request and returns it as `usage`, so M3 can charge it to the run (§1.10).
+USAGE: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
+    "scorer_usage", default=None)
 RETRY_NOTE = "Your answer was not usable: {error}. Reply again with the JSON object only."
 
 
@@ -124,8 +129,13 @@ class Scorer:
             resp = await self.client.post(
                 f"{self.tools_url}/llm", json=body.model_dump(mode="json"))
             resp.raise_for_status()
-            content = resp.json()["content"]
-            return check(content, ids)[0], self.fallback_model
+            body_json = resp.json()
+            usage = USAGE.get()
+            if usage is not None:
+                usage["tokens"] += int(body_json.get("tokens_in", 0)) + int(
+                    body_json.get("tokens_out", 0))
+                usage["usd"] = round(usage["usd"] + float(body_json.get("cost_usd", 0)), 6)
+            return check(body_json["content"], ids)[0], self.fallback_model
         except (httpx.HTTPError, KeyError, TypeError, ValueError):
             INVALID.labels("hosted").inc()
             return None, self.fallback_model
