@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 from redis.asyncio import Redis
+from redis.exceptions import TimeoutError as RedisTimeout
 
 StreamEntry = tuple[str, dict[str, str]]
 
@@ -47,7 +48,14 @@ class RedisStore:
         return 0.0 if n <= limit else (idx + 1) * window_s - now
 
     async def read_stream(self, key: str, last_id: str, block_ms: int) -> list[StreamEntry]:
-        res: Any = await self.r.xread({key: last_id}, count=100, block=block_ms)
+        try:
+            res: Any = await self.r.xread({key: last_id}, count=100, block=block_ms)
+        except RedisTimeout:
+            # The block ended with nothing new: redis-py can time the socket read out at the
+            # same moment the server's empty reply is due (measured on k3d, redis-py 8.2). That
+            # is "no events yet", not an outage; ending the SSE stream here made the UI replay
+            # every step after any quiet step longer than the block.
+            return []
         out: list[StreamEntry] = []
         for _stream, entries in res or []:
             for eid, fields in entries:
