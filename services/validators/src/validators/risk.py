@@ -13,15 +13,18 @@ from typing import Any
 
 from scoring.features import REGULATED, hits
 
-LEGAL = ("illegal", "lawsuit", "sued", "gdpr", "dmca", "ccpa", "hipaa", "without consent",
-         "cease and desist", "copyright infringement", "copyright violation",
-         "trademark infringement", "liabilit*")
-SAFETY = ("injur*", "unsafe", "fatal", "overdose", "self-harm", "hazardous", "life-threatening")
+LEGAL = ("illegal", "lawsuit", "sued", "violates gdpr", "gdpr fine", "gdpr violation",
+         "violation of gdpr", "ccpa violation", "hipaa violation", "violates hipaa",
+         "dmca takedown", "dmca notice", "without consent", "cease and desist",
+         "copyright infringement", "copyright violation", "trademark infringement",
+         "personal liability", "legally liable")
+SAFETY = ("injur*", "unsafe for", "unsafe to use", "fatal accident", "fatal crash", "overdose",
+          "self-harm", "hazardous", "life-threatening")
 PRIVACY = ("privacy", "personal data", "personally identifiable", "surveill*", "biometric",
-           "face recognition", "facial recognition", "fingerprint", "voice print", "gps",
-           "location data", "home address", "medical record*", "health data", "credit card",
-           "tracking users")
-PLATFORM_TOS = ("terms of service", "violates tos", "scrap*", "rate limit*", "api key",
+           "face recognition", "facial recognition", "fingerprint", "voice print",
+           "gps tracking", "gps location", "location data", "home address", "medical record*",
+           "health data", "credit card", "tracking users")
+PLATFORM_TOS = ("terms of service", "violates tos", "scraping", "rate limit*", "api key",
                 "banned from", "account suspended", "api access")
 
 TAXONOMY: dict[str, tuple[str, ...]] = {

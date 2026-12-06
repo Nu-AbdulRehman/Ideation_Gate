@@ -8,7 +8,7 @@ import contextvars
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from common.http import call
 from contracts import DimensionScore, LLMMessage, LLMRequest
@@ -34,6 +34,18 @@ class _Hit(BaseModel):
     evidence_id: str
     source: str
     quote: str
+
+
+class _Analyst(BaseModel):
+    """The analyst numbers that become features. Anything else it sends is passed through."""
+
+    model_config = ConfigDict(extra="allow")
+    n_sources: int | None = None
+    n_platforms: int | None = None
+    n_competitors: int | None = None
+    max_similarity: float | None = None
+    trend_growth: float | None = None
+    niche_label: str | None = None
 
 
 class _Nearest(BaseModel):
@@ -85,13 +97,14 @@ class Upstreams:
             {"idea_text": idea_text[:4000], "evidence_ids": evidence_ids[:200]})
         if not isinstance(out, dict):
             raise UpstreamError("analyst")
-        near = out.get("nearest_product")
-        if near is not None:  # a malformed neighbour is an analyst fault, not a 500 here
-            try:
-                out["nearest_product"] = _Nearest.model_validate(near).model_dump()
-            except ValidationError as exc:
-                raise UpstreamError("analyst") from exc
-        return out
+        try:  # a malformed number or neighbour is an analyst fault, not a 500 here
+            checked = _Analyst.model_validate(out).model_dump()
+            near = out.get("nearest_product")
+            if near is not None:
+                checked["nearest_product"] = _Nearest.model_validate(near).model_dump()
+        except ValidationError as exc:
+            raise UpstreamError("analyst") from exc
+        return checked
 
     async def score(self, payload: dict[str, Any]) -> DimensionScore:
         data = await self._post("scorer", f"{self.scorer}/score", payload)

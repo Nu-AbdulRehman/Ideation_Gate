@@ -130,9 +130,13 @@ class Validators:
         try:
             async with asyncio.timeout(self.deadline_s):  # the whole request, not each call
                 out: dict[str, Any] = await fn(req)
-        except TimeoutError as exc:
+        except TimeoutError:
+            # A timeout ends in abstentions that say why, never in a 5xx (CLAUDE.md §1.9).
             UPSTREAM_ERRORS.labels("deadline").inc()
-            raise UpstreamError("deadline") from exc
+            log.warning("scorer %s passed its %.0fs deadline", scorer, self.deadline_s)
+            why = f"deadline of {self.deadline_s:.0f} s passed"
+            out = {"scores": [abstain(d, self.rubric(d), why) for d in SCORERS[scorer]],
+                   "extras": {"deadline_passed": True}, "evidence_ids": []}
         out["usage"] = usage
         return out
 
