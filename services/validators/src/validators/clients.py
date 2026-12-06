@@ -117,6 +117,10 @@ class Upstreams:
 
     async def llm(self, messages: list[dict[str, str]], model: str, run_id: str | None,
                   step_id: int | None, fmt: dict[str, Any] | None = None) -> str:
+        if fmt is not None and fmt.get("type") == "object":
+            # A bare JSON schema (the component step's): Groq answers 400 to it. The request
+            # form is {"type": "json_schema", ...}, which gpt-oss follows (checked live).
+            fmt = {"type": "json_schema", "json_schema": {"name": "components", "schema": fmt}}
         req = LLMRequest(role="agents", model=model, messages=[LLMMessage(**m) for m in messages],
                          response_format=fmt, temperature=0, max_tokens=800,
                          run_id=run_id, step_id=step_id)
