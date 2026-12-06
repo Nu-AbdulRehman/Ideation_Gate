@@ -1,0 +1,13 @@
+# git shortlog on origin/dev at f78f560, 2026-12-06T18:56Z
+
+## git shortlog -sne origin/dev (all commits, merges included)
+   161	M.Tahir Habib <muhammadtahirhabib8@gmail.com>
+   133	Nu-AbdulRehman <m.abdulrehmanrauf@gmail.com>
+
+## git shortlog -sn --no-merges origin/dev (authored commits)
+    96	Nu-AbdulRehman
+    72	M.Tahir Habib
+
+## lines added/removed, no merges
+Nu-AbdulRehman: +21609 / -769
+M.Tahir Habib: +16720 / -1629
