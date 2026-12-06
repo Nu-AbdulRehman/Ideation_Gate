@@ -49,6 +49,7 @@ class ScoreResponse(BaseModel):
     scores: list[DimensionScore]
     extras: dict[str, Any]
     evidence_ids: list[str]
+    usage: dict[str, float] = Field(default_factory=dict)  # tokens and usd spent on model calls
 
 
 def create_app(settings: Settings | None = None,

@@ -12,7 +12,7 @@ from scoring import components as comp
 from scoring import features as feats
 
 from contracts import Dimension, DimensionScore
-from validators.clients import UpstreamError, Upstreams
+from validators.clients import USAGE, UpstreamError, Upstreams
 from validators.risk import risk_flags
 
 log = logging.getLogger("validators")
@@ -125,12 +125,15 @@ class Validators:
     async def run(self, scorer: str, req: dict[str, Any]) -> dict[str, Any]:
         fn = {"demand": self.demand, "compdiff": self.compdiff,
               "feasibility": self.feasibility, "risk": self.risk}[scorer]
+        usage = {"tokens": 0.0, "usd": 0.0}
+        USAGE.set(usage)  # shared by the tasks this request starts
         try:
             async with asyncio.timeout(self.deadline_s):  # the whole request, not each call
                 out: dict[str, Any] = await fn(req)
         except TimeoutError as exc:
             UPSTREAM_ERRORS.labels("deadline").inc()
             raise UpstreamError("deadline") from exc
+        out["usage"] = usage
         return out
 
     async def demand(self, req: dict[str, Any]) -> dict[str, Any]:

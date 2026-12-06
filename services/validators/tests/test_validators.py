@@ -230,3 +230,17 @@ def test_the_duplicate_line_is_read_from_the_analyst_config():
     from validators.config import load_settings
 
     assert load_settings().duplicate_cosine == 0.75
+
+
+def test_usage_adds_up_the_scorer_fallback_and_the_component_step(client, fakes):
+    base = fakes.scorer_answer
+
+    def with_usage(body):
+        return {**base(body), "usage": {"tokens": 10, "usd": 0.001}}
+
+    fakes.scorer_answer = with_usage
+    u = post(client, "feasibility").json()["usage"]  # 2 scorer calls + 1 component step (2 tokens)
+    assert u["tokens"] == 22 and abs(u["usd"] - 0.002) < 1e-9
+    assert post(client, "demand").json()["usage"] == {"tokens": 10.0, "usd": 0.001}
+    fakes.scorer_answer = lambda body: {**base(body), "usage": {"tokens": "lots"}}
+    assert post(client, "demand").status_code == 200  # a garbled block costs nothing

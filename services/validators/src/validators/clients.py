@@ -4,6 +4,7 @@ trace; callers turn that into an abstention or a 502."""
 
 from __future__ import annotations
 
+import contextvars
 from typing import Any
 
 import httpx
@@ -11,6 +12,22 @@ from pydantic import BaseModel, ValidationError
 
 from common.http import call
 from contracts import DimensionScore, LLMMessage, LLMRequest
+
+# What this request spent on model calls (the scorer's hosted fallback and the component step):
+# {"tokens": n, "usd": x}. `Validators.run` sets a fresh dict per request; M3 charges it (§1.10).
+USAGE: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
+    "validators_usage", default=None)
+
+
+def _spend(tokens: Any, usd: Any) -> None:
+    usage = USAGE.get()
+    if usage is None:
+        return
+    try:
+        usage["tokens"] += float(tokens or 0)
+        usage["usd"] = round(usage["usd"] + float(usd or 0), 6)
+    except (TypeError, ValueError):
+        pass  # a malformed usage block costs nothing
 
 
 class _Hit(BaseModel):
@@ -78,6 +95,8 @@ class Upstreams:
 
     async def score(self, payload: dict[str, Any]) -> DimensionScore:
         data = await self._post("scorer", f"{self.scorer}/score", payload)
+        if isinstance(data, dict) and isinstance(data.get("usage"), dict):
+            _spend(data["usage"].get("tokens"), data["usage"].get("usd"))
         try:
             return DimensionScore.model_validate(data)
         except ValueError as exc:
@@ -92,4 +111,6 @@ class Upstreams:
         content = data.get("content") if isinstance(data, dict) else None
         if not isinstance(content, str):
             raise UpstreamError("tools")
+        _spend(int(data.get("tokens_in") or 0) + int(data.get("tokens_out") or 0),
+               data.get("cost_usd"))
         return content
