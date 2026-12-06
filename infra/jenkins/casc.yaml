@@ -1,5 +1,5 @@
-# Jenkins configuration as code (G§8.2). Every secret comes from an environment variable set
-# when the container starts (infra/jenkins/run.sh); nothing here is a value.
+# Jenkins configuration as code (G§8.2). Every secret is a file under /run/secrets that
+# infra/jenkins/run.sh mounts; JCasC resolves ${NAME} from there. Nothing here is a value.
 jenkins:
   systemMessage: "Idea Gate delivery: builds merged main, pushes to GHCR, deploys to the dev cluster."
   numExecutors: 1

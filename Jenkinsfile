@@ -1,6 +1,23 @@
 // Delivery pipeline (G§8.2, M14 design §4). Merged `main` is built, pushed to GHCR and deployed
 // to the dev cluster. A failing stage stops the pipeline and nothing is promoted: no stage is
 // skipped, retried until green or marked unstable (CLAUDE.md §1.18).
+// After a failed Deploy, Rollout or Smoke: undo only the Deployments that already run this
+// build's image. If Deploy failed before `deploy.sh` applied anything (a missing secret), the
+// healthy running version has another tag and is left alone. maxUnavailable: 0 kept the old
+// pods serving, so the undo returns the dev cluster to what ran before (D§6 rollback).
+def rollbackNewImages() {
+  withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
+    sh '''
+      for d in $(kubectl get deploy -n "$NS" -o name); do
+        img=$(kubectl get "$d" -n "$NS" -o jsonpath='{.spec.template.spec.containers[*].image}')
+        case "$img" in
+          *":$TAG"*) kubectl rollout undo "$d" -n "$NS" || echo "no previous revision for $d" ;;
+        esac
+      done
+    '''
+  }
+}
+
 pipeline {
   agent any
   options { timestamps(); timeout(time: 60, unit: 'MINUTES'); disableConcurrentBuilds() }
@@ -55,6 +72,7 @@ pipeline {
           sh 'scripts/deploy.sh dev "$TAG" "$REGISTRY"'
         }
       }
+      post { failure { script { rollbackNewImages() } } }
     }
     stage('Rollout') {
       steps {
@@ -66,6 +84,7 @@ pipeline {
           '''
         }
       }
+      post { failure { script { rollbackNewImages() } } }
     }
     stage('Smoke') {
       steps {
@@ -74,6 +93,7 @@ pipeline {
           sh 'scripts/smoke_test.sh http://k3d-ideagate-serverlb:80'
         }
       }
+      post { failure { script { rollbackNewImages() } } }
     }
     stage('Eval (nightly)') {
       when { triggeredBy 'TimerTrigger' }
@@ -85,22 +105,7 @@ pipeline {
     }
   }
   post {
-    failure {
-      echo "Pipeline failed at ${env.STAGE_NAME}: nothing was promoted past it."
-      script {
-        // After a failed deploy, rollout or smoke test, put the previous ReplicaSets back
-        // (maxUnavailable: 0 kept them serving, so this returns the dev cluster to what ran).
-        if (env.STAGE_NAME in ['Deploy', 'Rollout', 'Smoke']) {
-          withCredentials([file(credentialsId: 'kubeconfig-dev', variable: 'KUBECONFIG')]) {
-            sh '''
-              for d in $(kubectl get deploy -n "$NS" -o name); do
-                kubectl rollout undo "$d" -n "$NS" || echo "no previous revision for $d"
-              done
-            '''
-          }
-        }
-      }
-    }
+    failure { echo "Pipeline failed at ${env.STAGE_NAME}: nothing was promoted past it." }
     success { echo "Deployed ${env.TAG} to the dev cluster." }
   }
 }

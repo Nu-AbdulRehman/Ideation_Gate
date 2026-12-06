@@ -1,7 +1,7 @@
 # Jenkins for delivery (M14 design §4, G§8.2): LTS + docker CLI + kubectl + kustomize + k3d.
 # It builds images through the host's Docker socket and deploys to the dev cluster through the
-# `kubeconfig-dev` credential. No secret is baked in: credentials come from JCasC and the
-# environment at start (CLAUDE.md §1.1).
+# `kubeconfig-dev` credential. No secret is baked in: JCasC reads them from files under
+# /run/secrets at start (CLAUDE.md §1.1).
 FROM jenkins/jenkins:2.541.1-lts-jdk21
 USER root
 RUN apt-get update \
@@ -13,7 +13,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ARG KUBECTL_VERSION=v1.35.5
 ARG K3D_VERSION=v5.9.0
-ARG TRIVY_VERSION=v0.77.0   # the same version CI pins (pr-checks.yml)
+# Trivy: the same version CI pins (pr-checks.yml).
+ARG TRIVY_VERSION=v0.77.0
 RUN curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
  && chmod +x /usr/local/bin/kubectl \
  && curl -fsSL -o /usr/local/bin/k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64" \

@@ -24,12 +24,13 @@ container on the host: Jenkins here is root on this machine. Run it only on the 
 keep `admin` signup off (`casc.yaml`).
 
 **Secrets.** `run.sh` writes the four values as files under `~/.config/ideagate/jenkins-secrets`
-(mode 700/600) and mounts that folder read-only at `/run/secrets`; JCasC resolves `${GHCR_TOKEN}`
+(mode 700/600; the container's `jenkins` user is uid 1000, so on a host user with another uid run `chown` on that folder or the credentials won't load) and mounts that folder read-only at `/run/secrets`; JCasC resolves `${GHCR_TOKEN}`
 and the rest from there, so they are not in `docker inspect` or in the environment of a build step.
 
 **Image pulls.** The `Deploy` stage creates a `ghcr-pull` docker-registry secret from the
 `ghcr-token` credential. The `dev` overlay must list it under `imagePullSecrets` (Member 1's
 `k8s/`), or the packages must be made public, which needs a decision record.
 
-**Rollback.** If Deploy, Rollout or Smoke fails, `post { failure }` runs `kubectl rollout undo`
-on every deployment, so the dev cluster goes back to the previous revision.
+**Rollback.** If Deploy, Rollout or Smoke fails, that stage's `post { failure }` runs
+`kubectl rollout undo` on the Deployments that already run this build's image. A failure before
+anything was applied (a missing secret) leaves the running version alone.
