@@ -111,3 +111,17 @@ def test_drift_survives_kb_outage_and_missing_verdicts(client, kb_stats):
 
 def test_ready_checks_postgres(client):
     assert client.get("/ready").json() == {"status": "ready"}
+
+
+def test_run_status_comes_from_the_gateways_runs_table(client, dsn):
+    """M3 records a run's end state in M2's `runs`, not in a trace, so without this every run
+    stayed 'running' on the dashboard and cost per verdict averaged over 0 runs."""
+    with psycopg.connect(dsn) as c:
+        c.execute("CREATE TABLE runs (id text PRIMARY KEY, state text)")
+        c.execute("INSERT INTO runs VALUES ('run_a', 'DONE'), ('run_b', 'FAILED')")
+    client.post("/trace", json={"records": [
+        rec(1, run_id="run_a", cost_usd=0.02), rec(2, run_id="run_b", cost_usd=0.5),
+        rec(3, run_id="run_c")]})  # run_c: no gateway row yet
+    s = client.get("/summary").json()
+    assert s["runs_by_status"] == {"done": 1, "failed": 1, "running": 1}
+    assert abs(s["cost_per_verdict"] - 0.02) < 1e-9 and s["verdict_runs"] == 1
