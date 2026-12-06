@@ -235,8 +235,9 @@ class Workflows:
 
     @staticmethod
     def _ev(i: dict[str, Any]) -> dict[str, Any]:
-        return {"id": i["evidence_id"], "card_id": i["card_id"], "source": i["source"],
-                "quote": i["quote"], "url": i.get("url")}
+        # `evidence_id` is the shared contract's name; `id` stays for older readers.
+        return {"evidence_id": i["evidence_id"], "id": i["evidence_id"], "card_id": i["card_id"],
+                "source": i["source"], "quote": i["quote"], "url": i.get("url")}
 
     # ================= Challenge (U8) =================
 

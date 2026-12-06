@@ -46,6 +46,7 @@ async def test_happy_path_runs_every_state_in_order_and_saves_the_card(api, net,
     assert "verdict_input" in store.struct[("idea_1", 1)]
     assert run["result"]["verdict"]["verdict"] == "GO"
     assert [e["quote"] for e in run["result"]["evidence"]] == ["a quote"]
+    assert all(e["evidence_id"] == e["id"] for e in run["result"]["evidence"])  # contract name
     assert [e for _, e, _ in store.events][-1] == "done"
     assert run["spent"]["steps"] == 6 and run["spent"]["tokens"] == 15
     cost = store.names("cost")[0]  # the live panel shows spend against the budget (U3)
