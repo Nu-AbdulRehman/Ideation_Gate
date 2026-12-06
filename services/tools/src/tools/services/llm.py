@@ -1,5 +1,7 @@
-"""POST /llm: the only route to Groq (M5 design §5). Adds the key, enforces the run's LLM
-budget and Groq's request rate, backs off on 429 (bounded), counts cost, writes a trace."""
+"""POST /llm: the only route to a hosted model (M5 design §5). Adds the key, enforces the run's
+LLM budget and the provider's request rate, backs off on 429 (bounded), counts cost, writes a
+trace. The provider is `hosted_provider` in models.yaml: groq (default) or gemini, both through
+their OpenAI-compatible chat/completions (decision 0015)."""
 
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ MAX_RATE_WAIT_S = 2.0
 MAX_ATTEMPTS = 3
 
 
-class GroqProxy:
+class HostedLLMProxy:
     def __init__(
         self,
         models_cfg: dict[str, Any],
@@ -33,11 +35,14 @@ class GroqProxy:
         trace: TraceClient | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        groq = models_cfg["groq"]
-        self.base_url = groq["base_url"].rstrip("/")
-        self.models: dict[str, dict[str, Any]] = groq["models"]
-        self.default_backoff = float(groq.get("default_backoff_seconds", 2))
-        self.max_backoff = float(groq.get("max_backoff_seconds", 20))
+        self.provider = str(models_cfg.get("hosted_provider", "groq"))
+        cfg = models_cfg[self.provider]
+        self.base_url = cfg["base_url"].rstrip("/")
+        self.models: dict[str, dict[str, Any]] = cfg["models"]
+        # Callers ask for the model ids in `roles`; a provider maps them to its own ids.
+        self.model_map: dict[str, str] = cfg.get("model_map") or {}
+        self.default_backoff = float(cfg.get("default_backoff_seconds", 2))
+        self.max_backoff = float(cfg.get("max_backoff_seconds", 20))
         self.max_calls = int(budgets["per_run"]["max_llm_calls"])
         self.store = store
         self.client = client
@@ -48,21 +53,23 @@ class GroqProxy:
     async def complete(self, req: LLMRequest) -> LLMResponse:
         if not self.api_key:
             raise ToolError(503, "llm_unconfigured", "no hosted LLM key on this cluster")
-        model = req.model or next(iter(self.models))
+        asked = req.model or next(iter(self.models))
+        model = self.model_map.get(asked, asked)
         spec = self.models.get(model)
         if spec is None:
-            raise ToolError(400, "model_not_allowed", f"{model} is not in models.yaml")
+            raise ToolError(400, "model_not_allowed",
+                            f"{asked} is not in models.yaml for {self.provider}")
         if req.run_id and await self.store.count_run(req.run_id, "llm") > self.max_calls:
             raise ToolError(429, "budget_exceeded", "LLM call budget for this run is spent")
 
         rpm = int(spec["rpm"])
-        wait = await self.store.take(f"groq:{model}", rpm / 60, max(1, rpm // 10))
+        wait = await self.store.take(f"{self.provider}:{model}", rpm / 60, max(1, rpm // 10))
         if 0 < wait <= MAX_RATE_WAIT_S:
             await self.sleep(wait)
-            wait = await self.store.take(f"groq:{model}", rpm / 60, max(1, rpm // 10))
+            wait = await self.store.take(f"{self.provider}:{model}", rpm / 60, max(1, rpm // 10))
         if wait > 0:
-            metrics.RATE_LIMITED.labels("groq").inc()
-            raise ToolError(429, "rate_limited", "Groq request rate", retry_after=wait)
+            metrics.RATE_LIMITED.labels(self.provider).inc()
+            raise ToolError(429, "rate_limited", f"{self.provider} request rate", retry_after=wait)
 
         payload: dict[str, Any] = {
             "model": model,
@@ -83,17 +90,18 @@ class GroqProxy:
             usage = data.get("usage") or {}
             t_in, t_out = int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
         except (KeyError, IndexError, TypeError) as exc:
-            raise ToolError(502, "bad_upstream_response", "unexpected Groq response") from exc
+            raise ToolError(502, "bad_upstream_response",
+                            f"unexpected {self.provider} response") from exc
         cost = (t_in * float(spec["price_in"]) + t_out * float(spec["price_out"])) / 1_000_000
         metrics.LLM_CALLS.labels(model, "ok", str(req.fallback).lower()).inc()
         metrics.LLM_COST.labels(model).inc(cost)
         if self.trace and req.run_id:
             self.trace.emit(TraceRecord(
                 run_id=req.run_id, step_id=req.step_id or 0, parent_step=req.parent_step,
-                agent=req.role, kind="llm_call", tool="groq",
+                agent=req.role, kind="llm_call", tool=self.provider,
                 input={"n_messages": len(req.messages)}, output=content[:4000],
                 tokens_in=t_in, tokens_out=t_out, cost_usd=cost, latency_ms=latency,
-                model=model, provider="groq", fallback=req.fallback, ts=datetime.now(UTC),
+                model=model, provider=self.provider, fallback=req.fallback, ts=datetime.now(UTC),
             ))
         return LLMResponse(model=model, content=content, tokens_in=t_in, tokens_out=t_out,
                            cost_usd=cost, latency_ms=latency)
@@ -106,9 +114,11 @@ class GroqProxy:
                                               json=payload, headers=headers, timeout=30.0)
             except httpx.TimeoutException as exc:
                 metrics.LLM_CALLS.labels(model, "timeout", str(fallback).lower()).inc()
-                raise ToolError(504, "upstream_timeout", "Groq did not answer in time") from exc
+                raise ToolError(504, "upstream_timeout",
+                                f"{self.provider} did not answer in time") from exc
             except httpx.TransportError as exc:
-                raise ToolError(502, "upstream_unreachable", "Groq unreachable") from exc
+                raise ToolError(502, "upstream_unreachable",
+                                f"{self.provider} unreachable") from exc
             if resp.status_code == 200:
                 result: dict[str, Any] = resp.json()
                 return result
@@ -125,4 +135,4 @@ class GroqProxy:
         metrics.LLM_CALLS.labels(model, str(resp.status_code), str(fallback).lower()).inc()
         # Upstream error bodies are not passed on: they can echo the request.
         status = 429 if resp.status_code == 429 else 502
-        raise ToolError(status, "upstream_error", f"Groq answered {resp.status_code}")
+        raise ToolError(status, "upstream_error", f"{self.provider} answered {resp.status_code}")

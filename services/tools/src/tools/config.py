@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     producthunt_token: SecretStr | None = None
     reddit_token: SecretStr | None = None
     groq_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
 
     def credential(self, name: str | None) -> str | None:
         secret = getattr(self, name.lower(), None) if name else None

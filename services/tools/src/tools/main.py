@@ -16,7 +16,7 @@ from tools.config import Settings, get_settings, load_yaml
 from tools.repositories.store import Store
 from tools.routes.api import router
 from tools.services.fetcher import Fetcher
-from tools.services.llm import GroqProxy
+from tools.services.llm import HostedLLMProxy
 
 
 def create_app(settings: Settings | None = None, redis: Redis | None = None,
@@ -35,8 +35,8 @@ def create_app(settings: Settings | None = None, redis: Redis | None = None,
         trace.start()
         store = Store(r)
         app.state.fetcher = Fetcher(sources, budgets, store, http, s.credential, trace)
-        key = s.groq_api_key.get_secret_value() if s.groq_api_key else None
-        app.state.llm = GroqProxy(models, budgets, store, http, key, trace)
+        key = s.credential(f"{models.get('hosted_provider', 'groq')}_api_key")
+        app.state.llm = HostedLLMProxy(models, budgets, store, http, key, trace)
         app.state.ready_checks["redis"] = store.ping
         yield
         await trace.aclose()

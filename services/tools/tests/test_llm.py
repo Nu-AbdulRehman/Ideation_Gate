@@ -80,3 +80,26 @@ def test_health_and_ready(make_client):
     c = make_client()
     assert c.get("/health").json() == {"status": "ok"}
     assert c.get("/ready").json() == {"status": "ready"}
+
+
+GEMINI = "generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+
+
+def test_gemini_provider_maps_the_role_model_and_uses_its_own_key(make_client, upstream):
+    """hosted_provider: gemini sends the callers' gpt-oss id as the mapped Gemini id, with the
+    Gemini key, and traces the provider (decision 0015). Groq is never called."""
+    upstream.on(GEMINI, httpx.Response(200, json=OK))
+    c = make_client(provider="gemini", gemini_key="gem_test_SECRET")
+    r = _llm(c)
+    assert r.status_code == 200 and r.json()["model"] == "gemini-3.5-flash-lite"
+    sent = next(q for q in upstream.requests
+                if q.url.host == "generativelanguage.googleapis.com")
+    assert json.loads(sent.content)["model"] == "gemini-3.5-flash-lite"
+    assert sent.headers["authorization"] == "Bearer gem_test_SECRET"
+    assert json.loads(sent.content)["reasoning_effort"] == "low"
+    assert not any(q.url.host == "api.groq.com" for q in upstream.requests)
+
+
+def test_gemini_without_its_key_is_503_even_with_a_groq_key(make_client):
+    r = _llm(make_client(provider="gemini", gemini_key=None))  # groq key still set
+    assert r.status_code == 503 and r.json()["error"] == "llm_unconfigured"

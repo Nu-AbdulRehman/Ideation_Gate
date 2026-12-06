@@ -5,7 +5,12 @@
 # key, measured from Groq's x-ratelimit headers on 2026-12-05 (tpm) and Groq's rate-limit
 # docs (rpm). The same key also has 1,000 requests and 200,000 tokens per model per day
 # (decision 0009): at the 120k-token run budget that is one or two full runs a day.
-version: m2
+version: m3
+
+# Which hosted provider M5 /llm uses: groq (default) or gemini (decision 0015). The key for
+# the chosen one comes from the llm-keys Secret (GROQ_API_KEY or GEMINI_API_KEY). Changing
+# this changes the model behind every hosted call, so re-run the evaluation after a switch (§1.12).
+hosted_provider: groq
 
 groq:
   base_url: https://api.groq.com/openai/v1
@@ -31,3 +36,25 @@ roles:
   scorer:  {primary: ollama:scorer-lora, fallback: groq:openai/gpt-oss-120b}
   agents:  {primary: groq:openai/gpt-oss-120b, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}
   cheap:   {primary: groq:openai/gpt-oss-20b, fallback: ollama:qwen2.5:3b-instruct-q4_K_M}
+
+# Gemini through its OpenAI-compatible endpoint (decision 0015). Callers keep asking for the
+# model ids in `roles`; model_map turns them into Gemini ids. Model ids from Google's models
+# page (2026-12-06): gemini-3.5-flash-lite is stable and free on the free tier. tpm 65,000 is the
+# free-tier figure Member 1 read in AI Studio; rpm is a cautious placeholder: copy the real
+# per-project numbers from AI Studio's rate-limit page before relying on them. Prices are 0
+# on the free tier (paid prices differ: set them if billing is ever enabled). Note: on the free
+# tier Google may use prompts to improve its products (decision 0015, Cost).
+gemini:
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai
+  default_backoff_seconds: 2
+  max_backoff_seconds: 20
+  model_map:
+    openai/gpt-oss-120b: gemini-3.5-flash-lite
+    openai/gpt-oss-20b: gemini-3.5-flash-lite
+  models:
+    gemini-3.5-flash-lite:
+      price_in: 0.0
+      price_out: 0.0
+      rpm: 15
+      tpm: 65000
+      reasoning_effort: low   # thinking can't be turned off on Gemini 3 models; low keeps it short
