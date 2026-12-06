@@ -39,15 +39,18 @@ roles:
 
 # Gemini through its OpenAI-compatible endpoint (decision 0015). Callers keep asking for the
 # model ids in `roles`; model_map turns them into Gemini ids. Model ids from Google's models
-# page (2026-12-06): gemini-3.5-flash-lite is stable and free on the free tier. tpm 65,000 is the
-# free-tier figure Member 1 read in AI Studio; rpm is a cautious placeholder: copy the real
-# per-project numbers from AI Studio's rate-limit page before relying on them. Prices are 0
+# page (2026-12-06): gemini-3.5-flash-lite is stable and free on the free tier. rpm and tpm are
+# this project's free-tier limits for that model, read by Member 1 in AI Studio on 2026-12-06;
+# the same page gives 500 requests per day (RPD, resets at midnight Pacific). Prices are 0
 # on the free tier (paid prices differ: set them if billing is ever enabled). Note: on the free
 # tier Google may use prompts to improve its products (decision 0015, Cost).
 gemini:
   base_url: https://generativelanguage.googleapis.com/v1beta/openai
   default_backoff_seconds: 2
   max_backoff_seconds: 20
+  # At 15 rpm a slot opens every 4 s, so parallel Discover calls queue for one instead of
+  # failing; 15 s stays under the critic's 30 s timeout to M5.
+  max_rate_wait_seconds: 15
   model_map:
     openai/gpt-oss-120b: gemini-3.5-flash-lite
     openai/gpt-oss-20b: gemini-3.5-flash-lite
@@ -56,5 +59,5 @@ gemini:
       price_in: 0.0
       price_out: 0.0
       rpm: 15
-      tpm: 65000
+      tpm: 250000
       reasoning_effort: low   # thinking can't be turned off on Gemini 3 models; low keeps it short

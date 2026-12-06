@@ -43,6 +43,9 @@ class HostedLLMProxy:
         self.model_map: dict[str, str] = cfg.get("model_map") or {}
         self.default_backoff = float(cfg.get("default_backoff_seconds", 2))
         self.max_backoff = float(cfg.get("max_backoff_seconds", 20))
+        # How long a call may queue for the provider's request rate before M5 answers 429.
+        # Bounded (CLAUDE.md §1.10) and below the callers' HTTP timeouts (critic: 30 s).
+        self.max_rate_wait = float(cfg.get("max_rate_wait_seconds", MAX_RATE_WAIT_S))
         self.max_calls = int(budgets["per_run"]["max_llm_calls"])
         self.store = store
         self.client = client
@@ -63,10 +66,12 @@ class HostedLLMProxy:
             raise ToolError(429, "budget_exceeded", "LLM call budget for this run is spent")
 
         rpm = int(spec["rpm"])
-        wait = await self.store.take(f"{self.provider}:{model}", rpm / 60, max(1, rpm // 10))
-        if 0 < wait <= MAX_RATE_WAIT_S:
+        bucket = (f"{self.provider}:{model}", rpm / 60, max(1, rpm // 10))
+        wait, waited = await self.store.take(*bucket), 0.0
+        while wait > 0 and waited + wait <= self.max_rate_wait:  # parallel callers queue
             await self.sleep(wait)
-            wait = await self.store.take(f"{self.provider}:{model}", rpm / 60, max(1, rpm // 10))
+            waited += wait
+            wait = await self.store.take(*bucket)
         if wait > 0:
             metrics.RATE_LIMITED.labels(self.provider).inc()
             raise ToolError(429, "rate_limited", f"{self.provider} request rate", retry_after=wait)

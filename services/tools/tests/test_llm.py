@@ -103,3 +103,14 @@ def test_gemini_provider_maps_the_role_model_and_uses_its_own_key(make_client, u
 def test_gemini_without_its_key_is_503_even_with_a_groq_key(make_client):
     r = _llm(make_client(provider="gemini", gemini_key=None))  # groq key still set
     assert r.status_code == 503 and r.json()["error"] == "llm_unconfigured"
+
+
+def test_gemini_calls_queue_for_the_rate_up_to_the_provider_wait(make_client, upstream):
+    """At 15 rpm a slot opens every 4 s, beyond Groq's 2 s wait, so parallel Discover calls
+    were refused. Gemini's max_rate_wait_seconds lets a call queue, bounded (§1.10)."""
+    upstream.on(GEMINI, httpx.Response(200, json=OK))
+    c = make_client(provider="gemini", gemini_key="gem_test_SECRET")
+    assert _llm(c).status_code == 200  # takes the window's only slot
+    r = _llm(c)  # fake sleep: the window never opens, so the bounded wait runs out
+    assert r.status_code == 429 and r.json()["error"] == "rate_limited"
+    assert 2.0 < sum(c.sleeps) <= 15.0
