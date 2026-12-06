@@ -36,6 +36,7 @@ configMapGenerator:
       - ../../config/models.yaml
       - ../../config/budgets.yaml
       - ../../config/analyst.yaml
+      - ../../config/effort.yaml
       - ../../config/orchestrator.yaml
       - ../../config/agents.yaml
   - name: verdict-config            # M11 rules: gates, weights, thresholds (CLAUDE.md §1.3)
@@ -60,6 +61,7 @@ configMapGenerator:
       - MODELS_CONFIG=/etc/ideagate/models.yaml
       - BUDGETS_CONFIG=/etc/ideagate/budgets.yaml
       - ANALYST_CONFIG=/etc/ideagate/analyst.yaml
+      - EFFORT_CONFIG=/etc/ideagate/effort.yaml
       - ORCHESTRATOR_CONFIG=/etc/ideagate/orchestrator.yaml
       - AGENTS_CONFIG=/etc/ideagate/agents.yaml
       - LOG_LEVEL=INFO

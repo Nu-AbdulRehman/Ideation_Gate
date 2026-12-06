@@ -82,6 +82,22 @@ and no full Validate run was done. Re-measure after a real run (below).
 Memory is flat in all four (no cache, no model in the process); limits are about 3-4x the peak
 for memory and 5x for CPU, which throttles but never kills.
 
+## Measurement 6 — 2026-12-06, a real end-to-end run in k3d (dev overlay)
+
+All 14 images were built at `9c770f6`. `scripts/e2e_check.py` ran twice through the Ingress (register, profile, Validate, trace, Challenge, Discover with 1 fintech idea), with Groq live through M5, while `scripts/measure_resources.sh 36 10` sampled `kubectl top`. No Ollama was reachable, so every scorer call fell back to Groq `gpt-oss-120b`. For this run only, the scorer's readiness probe was pointed at `/health` on the live cluster (not committed; issue #65).
+
+Peaks under real load: scorer 6m / 45Mi, validators 10m / 45Mi, orchestrator 14m / 60Mi, agents 7m / 45Mi. These fit within the measurement-5 values, so nothing changes.
+
+Groq tokens per run, from the M13 traces (decision 0013):
+
+| run | LLM calls | tokens | cost |
+|---|---|---|---|
+| Validate (intake + scorer fallback, 3 of 10 scorer calls succeeded) | 4 | 5,757 | $0.0022 |
+| Challenge | 2 | 3,497 | $0.0013 |
+| Discover, 1 idea, 1 round | 13 | 15,413 | $0.0058 |
+
+With the scorer on the fallback, one Validate sends its dimension calls together and goes over the free tier's 8k tokens/min. M5 `/llm` answered 429 and 502, 4 of 6 dimensions abstained, and the verdict was INSUFFICIENT_EVIDENCE, as §1.5 requires. A full Validate needs the local scorer; on the fallback it needs about 11k tokens. Discover fits about 13 runs in the 200k tokens/day. (Feasibility's `no component plan` in this run was the Groq 400 fixed in #66.)
+
 ## To do before the report
 
 Re-run on the dev cluster with the snapshot loaded and a few real Validate runs, then update
