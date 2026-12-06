@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -194,8 +194,9 @@ describe("VerdictCard", () => {
       change: "raise competition 2 → 3", changes: [{ dimension: "competition", from_score: 2, to_score: 3 }],
       total_raise: 1, new_score: 71.2, new_verdict: "GO", stable: false }] });
     render(<VerdictCard card={card} ideaId="idea_1" version={1} onRun={onRun} />);
-    await userEvent.click(screen.getAllByText("Challenge")[1]);  // competition
-    expect(challenge).toHaveBeenCalledWith("idea_1", 1, "competition", 0);
+    await userEvent.selectOptions(screen.getByLabelText("objection to test for Competition"), "2");
+    await userEvent.click(screen.getAllByText("Challenge")[1]);  // competition, the third objection
+    expect(challenge).toHaveBeenCalledWith("idea_1", 1, "competition", 2);
     await userEvent.click(screen.getByText("Try this"));
     expect(whatif).toHaveBeenCalledWith("idea_1", 1, 0);
     expect(onRun).toHaveBeenNthCalledWith(1, "run_c");
@@ -234,5 +235,64 @@ describe("clarifying question and approval", () => {
     expect(approve).toHaveBeenCalledWith("run_1", "run_1-a1", "decline");
     await userEvent.click(screen.getByText("Approve"));
     expect(approve).toHaveBeenLastCalledWith("run_1", "run_1-a1", "approve");
+  });
+});
+
+describe("review follow-ups", () => {
+  it("finds evidence by the contract's evidence_id as well as by id", () => {
+    const base = makeCard();
+    const evidence = base.evidence.map(({ id, ...rest }) => ({ ...rest, evidence_id: id }));
+    render(<VerdictCard card={{ ...base, evidence }} ideaId="idea_1" version={1} />);
+    expect(screen.getAllByRole("link", { name: "I lose hours booking" })[0]).toBeInTheDocument();
+  });
+
+  it("shows a what-if score with two decimals so 69.96 is not read as 70", () => {
+    const card = makeCard({ verdict: "PIVOT", score: 64.1, what_would_make_go: [{
+      change: "raise competition 2 → 3", changes: [{ dimension: "competition", from_score: 2, to_score: 3 }],
+      total_raise: 1, new_score: 69.96, new_verdict: "PIVOT", stable: true }] });
+    render(<VerdictCard card={card} ideaId="idea_1" version={1} />);
+    expect(screen.getByText(/score 69\.96/)).toBeInTheDocument();
+  });
+
+  it("asks about a run budget in plain words and offers Continue or Stop", async () => {
+    const approve = vi.spyOn(api, "approve").mockResolvedValue(undefined);
+    render(<ApprovalModal runId="run_1" onSent={() => {}}
+      a={{ id: "run_1-b1", action: "continue_over_budget", reason: "the run reached its steps budget" }} />);
+    expect(screen.getByRole("dialog")).toHaveTextContent("reached its budget");
+    await userEvent.click(screen.getByText("Continue"));
+    expect(approve).toHaveBeenCalledWith("run_1", "run_1-b1", "approve");
+  });
+
+  it("cannot approve a search whose cost is unknown, and shows tokens and cost when known", async () => {
+    const { unmount } = render(<ApprovalModal runId="run_1" onSent={() => {}}
+      a={{ id: "run_1-a1", action: "deep_search" }} />);
+    expect(screen.getByText("Approve")).toBeDisabled();
+    unmount();
+    render(<ApprovalModal runId="run_1" onSent={() => {}}
+      a={{ id: "run_1-a2", action: "deep_search", estimate: { pages: 6, tokens: 1200, usd: 0.0123 } }} />);
+    expect(screen.getByRole("dialog")).toHaveTextContent("1200 tokens");
+    expect(screen.getByRole("dialog")).toHaveTextContent("$0.012");
+  });
+
+  it("sends one decision even when the button is clicked twice, and Escape declines", async () => {
+    let release: () => void = () => {};
+    const approve = vi.spyOn(api, "approve").mockImplementation(
+      () => new Promise<void>((res) => { release = res; }));
+    render(<ApprovalModal runId="run_1" onSent={() => {}}
+      a={{ id: "run_1-a1", action: "deep_search", estimate: { pages: 6 } }} />);
+    const btn = screen.getByText("Approve");
+    await userEvent.click(btn);
+    await userEvent.click(btn);
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(btn).toBeDisabled();
+    release();
+  });
+
+  it("Escape on the dialog declines instead of leaving the run waiting", async () => {
+    const approve = vi.spyOn(api, "approve").mockResolvedValue(undefined);
+    render(<ApprovalModal runId="run_1" onSent={() => {}}
+      a={{ id: "run_1-a1", action: "deep_search", estimate: { pages: 6 } }} />);
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(approve).toHaveBeenCalledWith("run_1", "run_1-a1", "decline");
   });
 });

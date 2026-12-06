@@ -26,7 +26,7 @@ export function VerdictCard({ card, ideaId, version, onRun }: Props) {
   const v = card.verdict;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const byId = new Map(card.evidence.map((e) => [e.id, e]));
+  const byId = new Map(card.evidence.map((e) => [(e.evidence_id ?? e.id) as string, e]));
   const scores = new Map(v.scores.map((s) => [s.dimension, s]));
 
   async function start(fn: () => Promise<{ run_id: string }>) {
@@ -84,7 +84,7 @@ export function VerdictCard({ card, ideaId, version, onRun }: Props) {
         <thead><tr><th>Dimension</th><th>Score</th><th>Confidence</th><th>Why, with evidence</th><th /></tr></thead>
         <tbody>
           {DIMENSIONS.map((d) => <DimRow key={d} dim={d} s={scores.get(d)} byId={byId} disabled={busy}
-            onChallenge={() => start(() => api.challenge(ideaId, version, d, 0))} />)}
+            onChallenge={(n) => start(() => api.challenge(ideaId, version, d, n))} />)}
         </tbody>
       </table>
 
@@ -126,8 +126,9 @@ export function VerdictCard({ card, ideaId, version, onRun }: Props) {
 
 function DimRow({ dim, s, byId, disabled, onChallenge }: {
   dim: Dimension; s: DimScore | undefined; byId: Map<string, Card["evidence"][number]>;
-  disabled: boolean; onChallenge: () => void;
+  disabled: boolean; onChallenge: (claimIndex: number) => void;
 }) {
+  const [claim, setClaim] = useState(0);  // which of the skeptic's objections to test
   const abstained = !s || s.score === null;
   return (
     <tr className={abstained ? "abstained" : ""}>
@@ -152,7 +153,17 @@ function DimRow({ dim, s, byId, disabled, onChallenge }: {
           </details>
         )}
       </td>
-      <td>{!abstained && <button className="link" disabled={disabled} onClick={onChallenge}>Challenge</button>}</td>
+      <td>
+        {!abstained && (
+          <>
+            <select aria-label={`objection to test for ${LABEL[dim]}`} value={claim} disabled={disabled}
+              onChange={(e) => setClaim(Number(e.target.value))}>
+              {[0, 1, 2].map((n) => <option key={n} value={n}>objection {n + 1}</option>)}
+            </select>{" "}
+            <button className="link" disabled={disabled} onClick={() => onChallenge(claim)}>Challenge</button>
+          </>
+        )}
+      </td>
     </tr>
   );
 }
@@ -166,7 +177,7 @@ function WhatIf({ v, disabled, onTry }: { v: Card["verdict"]; disabled: boolean;
       <ul>
         {v.what_would_make_go.map((o, i) => (
           <li key={i}>
-            {o.change}: score {num(o.new_score, 1)} → <strong>{o.new_verdict}</strong>
+            {o.change}: score {num(o.new_score, 2)} → <strong>{o.new_verdict}</strong>
             {o.stable ? " (stable)" : " (borderline)"}{" "}
             <button disabled={disabled} onClick={() => onTry(i)}>Try this</button>
           </li>

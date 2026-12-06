@@ -28,13 +28,19 @@ export function Validate() {
   }
 
   const showCard = useCallback(async (runId: string, ideaId: string) => {
-    const r = await api.run(runId);
-    if (r.state !== "DONE" || r.version === null) {
-      setError(typeof (r.result as { error?: string } | null)?.error === "string"
-        ? (r.result as { error: string }).error : "The run didn't finish.");
-      return;
+    try {
+      const r = await api.run(runId);
+      if (r.state !== "DONE" || r.version === null) {
+        setError(typeof (r.result as { error?: string } | null)?.error === "string"
+          ? (r.result as { error: string }).error : "The run didn't finish.");
+        return;
+      }
+      setCard({ card: await api.card(ideaId, r.version), version: r.version });
+    } catch (err) {
+      // a 404 is expected until a verdict exists; say so instead of failing silently
+      setError(err instanceof ApiError && err.status === 404 ? "No verdict card yet for this run."
+        : err instanceof ApiError ? err.message : "Can't reach the server");
     }
-    setCard({ card: await api.card(ideaId, r.version), version: r.version });
   }, []);
 
   const onQuestion = useCallback((d: Record<string, unknown>) => setQuestion(d as unknown as Question), []);
@@ -47,7 +53,7 @@ export function Validate() {
       if (r.state === "DONE" && r.version !== null) {
         setCard({ card: await api.card(run.ideaId, r.version), version: r.version });
       } else setError("The follow-up run didn't finish.");
-    });
+    }).catch((err) => setError(err instanceof ApiError ? err.message : "Can't reach the server"));
   }, [run, follow]);
 
   return (
@@ -55,7 +61,7 @@ export function Validate() {
       <form className="panel narrow" onSubmit={start}>
         <h1>Validate an idea</h1>
         <label>Describe it in a few sentences
-          <textarea value={text} rows={5} maxLength={5000} onChange={(e) => setText(e.target.value)} />
+          <textarea value={text} rows={5} maxLength={2000} onChange={(e) => setText(e.target.value)} />
         </label>
         {error && <p role="alert" className="error">{error}</p>}
         <button disabled={text.trim().length < 10}>Validate</button>

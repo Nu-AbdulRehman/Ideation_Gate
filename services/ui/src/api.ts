@@ -89,7 +89,8 @@ export interface VerdictData {
   sensitivity: { runs: number; flipped: number; flips: { change: string; score: number | null; verdict: string }[] };
   versions: { engine: string; rubrics: string; profile_weights: string };
 }
-export interface EvidenceRow { id: string; source: string; quote: string; url?: string | null }
+// The shared contract's EvidenceItem uses `evidence_id`; M3 also sends `id`. Read either.
+export interface EvidenceRow { evidence_id?: string; id?: string; source: string; quote: string; url?: string | null }
 export interface Card {
   verdict: VerdictData;
   evidence: EvidenceRow[];
