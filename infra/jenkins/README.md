@@ -18,3 +18,18 @@ infra/jenkins/run.sh              # http://localhost:8081, user admin
 The secrets live only in that file and in the running container's credential store (`ghcr-token`,
 `kubeconfig-dev`); `casc.yaml` holds names, never values. Images pushed to GHCR are private
 until made public; the cluster pulls them with `scripts/deploy.sh dev <sha> ghcr.io/<owner>/`.
+
+**Docker socket.** `run.sh` mounts `/var/run/docker.sock`, so a pipeline step can start any
+container on the host: Jenkins here is root on this machine. Run it only on the dev PC, and
+keep `admin` signup off (`casc.yaml`).
+
+**Secrets.** `run.sh` writes the four values as files under `~/.config/ideagate/jenkins-secrets`
+(mode 700/600) and mounts that folder read-only at `/run/secrets`; JCasC resolves `${GHCR_TOKEN}`
+and the rest from there, so they are not in `docker inspect` or in the environment of a build step.
+
+**Image pulls.** The `Deploy` stage creates a `ghcr-pull` docker-registry secret from the
+`ghcr-token` credential. The `dev` overlay must list it under `imagePullSecrets` (Member 1's
+`k8s/`), or the packages must be made public, which needs a decision record.
+
+**Rollback.** If Deploy, Rollout or Smoke fails, `post { failure }` runs `kubectl rollout undo`
+on every deployment, so the dev cluster goes back to the previous revision.

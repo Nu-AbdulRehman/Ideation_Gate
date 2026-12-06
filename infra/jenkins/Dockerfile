@@ -5,18 +5,21 @@
 FROM jenkins/jenkins:2.541.1-lts-jdk21
 USER root
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl gnupg python3 \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg python3 python3-venv \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
  && echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list \
- && apt-get update && apt-get install -y --no-install-recommends docker-ce-cli \
+ && apt-get update && apt-get install -y --no-install-recommends docker-ce-cli=5:29.10.1-1~debian.13~trixie \
  && rm -rf /var/lib/apt/lists/*
 ARG KUBECTL_VERSION=v1.35.5
 ARG K3D_VERSION=v5.9.0
+ARG TRIVY_VERSION=v0.77.0   # the same version CI pins (pr-checks.yml)
 RUN curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
  && chmod +x /usr/local/bin/kubectl \
  && curl -fsSL -o /usr/local/bin/k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-amd64" \
- && chmod +x /usr/local/bin/k3d
+ && chmod +x /usr/local/bin/k3d \
+ && curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/${TRIVY_VERSION}/contrib/install.sh \
+    | sh -s -- -b /usr/local/bin ${TRIVY_VERSION}
 USER jenkins
 COPY plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
