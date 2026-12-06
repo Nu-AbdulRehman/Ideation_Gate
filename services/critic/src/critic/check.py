@@ -4,6 +4,7 @@ support the claim, and accept `supported` only if the cited ids are ones it was 
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 from typing import Any
 
@@ -13,6 +14,10 @@ from prometheus_client import Counter
 from common.http import call
 from contracts import LLMMessage, LLMRequest
 
+# What this request's model calls spent: {"tokens": n, "usd": x}. `/check` sets a fresh dict
+# per request and returns it as `usage`, so M3 can charge it to the run (CLAUDE.md §1.10).
+USAGE: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
+    "critic_usage", default=None)
 CHECKS = Counter("claim_checks_total", "Claim checks", ["verdict"])
 VERDICTS = ("supported", "partial", "unsupported")
 
@@ -110,9 +115,16 @@ class ClaimChecker:
             resp = await call(self.client, "POST", f"{self.tools}/llm",
                               json=req.model_dump(mode="json"))
             resp.raise_for_status()
-            content = resp.json()["content"]
+            data = resp.json()
+            content = data["content"]
+            spent = float(data.get("tokens_in") or 0) + float(data.get("tokens_out") or 0)
+            cost = float(data.get("cost_usd") or 0)
         except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
             raise CheckerDown("tools") from exc
+        usage = USAGE.get()
+        if usage is not None:
+            usage["tokens"] += spent
+            usage["usd"] = round(usage["usd"] + cost, 6)
         return str(content)
 
     @staticmethod

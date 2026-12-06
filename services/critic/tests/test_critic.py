@@ -187,3 +187,11 @@ def test_length_limit_and_agent_model_come_from_config():
     from critic.config import load_settings
 
     assert load_settings().agent_model == "openai/gpt-oss-120b"
+
+
+def test_check_reports_what_its_model_calls_spent(client, fakes):
+    fakes.answers = [verdict("supported", [E1]), verdict("unsupported", [])]
+    r = check(client, [claim("a"), claim("b", ids=[E2])]).json()
+    assert r["usage"] == {"tokens": 4.0, "usd": 0.0}  # the fake answers 1 + 1 tokens per call
+    nothing = check(client, [claim("c", ids=[FAKE])]).json()  # no valid id: no model call
+    assert nothing["usage"] == {"tokens": 0.0, "usd": 0.0}

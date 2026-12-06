@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from common.app import make_app
 from critic.budget import decide
-from critic.check import CheckerDown, ClaimChecker
+from critic.check import USAGE, CheckerDown, ClaimChecker
 from critic.config import Settings, load_settings
 from critic.rail import InputRail
 
@@ -94,8 +94,10 @@ def create_app(settings: Settings | None = None,
 
     @app.post("/check")
     async def check(body: CheckBody) -> dict[str, Any]:
+        usage = {"tokens": 0.0, "usd": 0.0}
+        USAGE.set(usage)
         results = await checker.check_all([c.model_dump() for c in body.claims], body.run_id)
-        return {"results": results}
+        return {"results": results, "usage": usage}
 
     @app.post("/input-rail")
     async def input_rail(body: RailBody) -> dict[str, Any]:
