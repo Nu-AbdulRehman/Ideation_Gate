@@ -472,7 +472,7 @@ class Workflows:
             objections = data.get("objections") or []
             if not objections:
                 return {"verdict": saved["verdict"], "applied": [], "ignored": [],
-                        "note": "no objection was raised"}
+                        "evidence": evidence, "note": "no objection was raised"}
             index = int(body.get("claim_index", 0))
             if not 0 <= index < len(objections):  # never silently pick a different objection
                 raise RunStopped("FAILED", f"there is no objection number {index + 1}")
@@ -487,7 +487,7 @@ class Workflows:
             return {"verdict": saved["verdict"], "applied": [],
                     "ignored": [{"objection_id": chosen["objection_id"],
                                  "reason": checked["reason"]}],
-                    "objection": chosen, "check": checked}
+                    "evidence": evidence, "objection": chosen, "check": checked}
         async with self.r.step(ctx, "CHALLENGE", "verdict"):
             applied = await self.up.challenge_apply({
                 "verdict_input": vin,
