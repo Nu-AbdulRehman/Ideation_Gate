@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
 
 def _repo_file(name: str) -> Path:
     for parent in Path(__file__).resolve().parents:
@@ -24,6 +26,13 @@ class Settings:
     search_k: int
     timeout_s: float
     agent_model: str
+    duplicate_cosine: float = 0.75  # M7's competitor_cosine (config/analyst.yaml)
+    deadline_s: float = 120.0  # one whole /score/{scorer} request (CLAUDE.md §1.10)
+
+
+def _competitor_cosine(path: Path) -> float:
+    """One number for "a product this similar is a competitor", shared with M7."""
+    return float(yaml.safe_load(path.read_text(encoding="utf-8"))["competitor_cosine"])
 
 
 def load_settings() -> Settings:
@@ -40,4 +49,7 @@ def load_settings() -> Settings:
         search_k=int(env("SEARCH_K", "8")),
         timeout_s=float(env("VALIDATORS_TIMEOUT_S", "30")),
         agent_model=env("AGENT_MODEL", "openai/gpt-oss-120b"),
+        duplicate_cosine=_competitor_cosine(
+            Path(env("ANALYST_CONFIG") or _repo_file("config/analyst.yaml"))),
+        deadline_s=float(env("VALIDATORS_DEADLINE_S", "120")),
     )

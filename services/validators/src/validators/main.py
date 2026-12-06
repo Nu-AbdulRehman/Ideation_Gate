@@ -49,6 +49,7 @@ class ScoreResponse(BaseModel):
     scores: list[DimensionScore]
     extras: dict[str, Any]
     evidence_ids: list[str]
+    usage: dict[str, float] = Field(default_factory=dict)  # tokens and usd spent on model calls
 
 
 def create_app(settings: Settings | None = None,
@@ -58,7 +59,8 @@ def create_app(settings: Settings | None = None,
     up = Upstreams(http, s.kb_url, s.analyst_url, s.scorer_url, s.tools_url)
     effort = comp.load_effort(s.effort_config)
     prompt = comp.load_prompt(s.components_prompt)
-    v = Validators(up, effort, prompt, s.rubric_version, s.search_k, s.agent_model)
+    v = Validators(up, effort, prompt, s.rubric_version, s.search_k, s.agent_model,
+                   s.duplicate_cosine, s.deadline_s)
 
     async def config_loaded() -> None:
         if not effort or not prompt:

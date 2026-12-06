@@ -13,9 +13,11 @@ WORKDIR /app
 COPY --from=build /install /usr/local
 COPY services/validators/src/ ./src/
 COPY config/effort.yaml ./config/effort.yaml
+COPY config/analyst.yaml ./config/analyst.yaml
 COPY prompts/components@v1.yaml ./prompts/components@v1.yaml
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
-    EFFORT_CONFIG=/app/config/effort.yaml COMPONENTS_PROMPT=/app/prompts/components@v1.yaml
+    EFFORT_CONFIG=/app/config/effort.yaml ANALYST_CONFIG=/app/config/analyst.yaml \
+    COMPONENTS_PROMPT=/app/prompts/components@v1.yaml
 USER 10001
 EXPOSE 8000
 CMD ["uvicorn", "validators.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

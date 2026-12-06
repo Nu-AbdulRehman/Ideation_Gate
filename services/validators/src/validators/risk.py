@@ -1,25 +1,34 @@
 """Risk flags from the taxonomy (M9 design §2): legal, privacy, safety, platform_tos,
 regulated_domain. A flag is raised by code from keywords in the EVIDENCE quotes, so every flag
 carries the ids it came from (M11 needs at least one). A hit only in the idea's own text raises
-no flag: the idea pitch is not evidence (CLAUDE.md §1.4)."""
+no flag: the idea pitch is not evidence (CLAUDE.md §1.4).
+
+M11 turns a `legal` or `safety` flag straight into a NO-GO, so those lists hold only phrases
+that are about harm or the law in themselves. Everyday words ("copyright 2024", "harmless",
+"address", "API") are not in them; each exclusion has a negative test."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from scoring.features import PERSONAL_DATA, PLATFORMS, REGULATED, hits
+from scoring.features import REGULATED, hits
 
-LEGAL = ("illegal", "lawsuit", "sued", "gdpr", "copyright", "dmca", "trademark", "banned",
-         "violat*", "liabilit*", "without consent", "cease and desist", "ccpa", "hipaa")
-SAFETY = ("injur*", "danger*", "unsafe", "fatal", "harm*", "hazard*", "overdose", "self-harm")
-PRIVACY = tuple(sorted({w for words in PERSONAL_DATA.values() for w in words}
-                       | {"privacy", "consent", "tracking", "surveill*"}))
+LEGAL = ("illegal", "lawsuit", "sued", "gdpr", "dmca", "ccpa", "hipaa", "without consent",
+         "cease and desist", "copyright infringement", "copyright violation",
+         "trademark infringement", "liabilit*")
+SAFETY = ("injur*", "unsafe", "fatal", "overdose", "self-harm", "hazardous", "life-threatening")
+PRIVACY = ("privacy", "personal data", "personally identifiable", "surveill*", "biometric",
+           "face recognition", "facial recognition", "fingerprint", "voice print", "gps",
+           "location data", "home address", "medical record*", "health data", "credit card",
+           "tracking users")
+PLATFORM_TOS = ("terms of service", "violates tos", "scrap*", "rate limit*", "api key",
+                "banned from", "account suspended", "api access")
 
 TAXONOMY: dict[str, tuple[str, ...]] = {
     "legal": LEGAL,
     "privacy": PRIVACY,
     "safety": SAFETY,
-    "platform_tos": (*PLATFORMS, "terms of service", "rate limit", "api key", "banned"),
+    "platform_tos": PLATFORM_TOS,
     "regulated_domain": REGULATED,
 }
 

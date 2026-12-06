@@ -4,12 +4,43 @@ trace; callers turn that into an abstention or a 502."""
 
 from __future__ import annotations
 
+import contextvars
 from typing import Any
 
 import httpx
+from pydantic import BaseModel, ValidationError
 
 from common.http import call
 from contracts import DimensionScore, LLMMessage, LLMRequest
+
+# What this request spent on model calls (the scorer's hosted fallback and the component step):
+# {"tokens": n, "usd": x}. `Validators.run` sets a fresh dict per request; M3 charges it (§1.10).
+USAGE: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar(
+    "validators_usage", default=None)
+
+
+def _spend(tokens: Any, usd: Any) -> None:
+    usage = USAGE.get()
+    if usage is None:
+        return
+    try:
+        usage["tokens"] += float(tokens or 0)
+        usage["usd"] = round(usage["usd"] + float(usd or 0), 6)
+    except (TypeError, ValueError):
+        pass  # a malformed usage block costs nothing
+
+
+class _Hit(BaseModel):
+    evidence_id: str
+    source: str
+    quote: str
+
+
+class _Nearest(BaseModel):
+    name: str
+    card_id: str
+    cosine: float
+    customer: str | None = None
 
 
 class UpstreamError(RuntimeError):
@@ -42,24 +73,37 @@ class Upstreams:
             body["filters"] = {"kind": kind}
         data = await self._post("kb", f"{self.kb}/search", body,
                                 {"x-run-id": run_id} if run_id else None)
-        return [{"id": i["evidence_id"], "source": i["source"], "quote": i["quote"]}
-                for i in data.get("items", [])]
+        try:
+            hits = [_Hit.model_validate(i) for i in data.get("items", [])]
+        except (ValidationError, AttributeError, TypeError) as exc:
+            raise UpstreamError("kb") from exc
+        return [{"id": h.evidence_id, "source": h.source, "quote": h.quote} for h in hits]
 
     async def features(self, idea_text: str, evidence_ids: list[str]) -> dict[str, Any]:
-        out: dict[str, Any] = await self._post(
+        out = await self._post(
             "analyst", f"{self.analyst}/features",
             {"idea_text": idea_text[:4000], "evidence_ids": evidence_ids[:200]})
+        if not isinstance(out, dict):
+            raise UpstreamError("analyst")
+        near = out.get("nearest_product")
+        if near is not None:  # a malformed neighbour is an analyst fault, not a 500 here
+            try:
+                out["nearest_product"] = _Nearest.model_validate(near).model_dump()
+            except ValidationError as exc:
+                raise UpstreamError("analyst") from exc
         return out
 
     async def score(self, payload: dict[str, Any]) -> DimensionScore:
         data = await self._post("scorer", f"{self.scorer}/score", payload)
+        if isinstance(data, dict) and isinstance(data.get("usage"), dict):
+            _spend(data["usage"].get("tokens"), data["usage"].get("usd"))
         try:
             return DimensionScore.model_validate(data)
         except ValueError as exc:
             raise UpstreamError("scorer") from exc
 
     async def llm(self, messages: list[dict[str, str]], model: str, run_id: str | None,
-                  step_id: int | None, fmt: dict[str, Any]) -> str:
+                  step_id: int | None, fmt: dict[str, Any] | None = None) -> str:
         req = LLMRequest(role="agents", model=model, messages=[LLMMessage(**m) for m in messages],
                          response_format=fmt, temperature=0, max_tokens=800,
                          run_id=run_id, step_id=step_id)
@@ -67,4 +111,6 @@ class Upstreams:
         content = data.get("content") if isinstance(data, dict) else None
         if not isinstance(content, str):
             raise UpstreamError("tools")
+        _spend(int(data.get("tokens_in") or 0) + int(data.get("tokens_out") or 0),
+               data.get("cost_usd"))
         return content
