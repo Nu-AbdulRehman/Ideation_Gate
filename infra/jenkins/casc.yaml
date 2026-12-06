@@ -40,7 +40,8 @@ jobs:
             scm {
               git {
                 remote { url('https://github.com/Nu-AbdulRehman/Ideation_Gate.git') }
-                branch('*/main')
+                // main by default; JOB_BRANCH lets a dry run use a branch before the release.
+                branch(System.getenv('JOB_BRANCH') ?: '*/main')
               }
             }
             scriptPath('Jenkinsfile')

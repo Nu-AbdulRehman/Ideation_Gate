@@ -26,7 +26,9 @@ pipeline {
     cron('H 2 * * *')        // nightly: the same pipeline plus the evaluation stage
   }
   environment {
-    REGISTRY = 'ghcr.io/nu-abdulrehman/'
+    // The account that runs Jenkins owns the packages: a token can't create packages in
+    // another user's namespace (checked: permission_denied: create_package).
+    REGISTRY = 'ghcr.io/mth99910/'
     NS = 'idea-validator'
   }
   stages {
