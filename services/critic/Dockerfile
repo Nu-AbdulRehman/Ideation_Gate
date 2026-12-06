@@ -13,9 +13,9 @@ WORKDIR /app
 COPY --from=build /install /usr/local
 COPY services/critic/src/ ./src/
 # Dev default paths; on Kubernetes the ConfigMap is mounted at /etc/ideagate (k8s/base).
-COPY config/sources.yaml config/budgets.yaml ./config/
+COPY config/sources.yaml config/budgets.yaml config/models.yaml ./config/
 COPY prompts/claim_check@v1.yaml ./prompts/claim_check@v1.yaml
-ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+ENV MODELS_CONFIG=/app/config/models.yaml PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     SOURCES_CONFIG=/app/config/sources.yaml BUDGETS_CONFIG=/app/config/budgets.yaml \
     CLAIM_PROMPT=/app/prompts/claim_check@v1.yaml
 USER 10001

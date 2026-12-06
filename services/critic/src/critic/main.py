@@ -42,6 +42,8 @@ class Amounts(BaseModel):
     pages: float = Field(default=0, ge=0)
     tokens: float = Field(default=0, ge=0)
     usd: float = Field(default=0, ge=0)
+    steps: float = Field(default=0, ge=0)
+    llm_calls: float = Field(default=0, ge=0)
 
 
 class BudgetBody(BaseModel):
@@ -62,7 +64,8 @@ def create_app(settings: Settings | None = None,
                client: httpx.AsyncClient | None = None) -> FastAPI:
     s = settings or load_settings()
     http = client or httpx.AsyncClient(timeout=s.timeout_s)
-    rail = InputRail(_yaml(s.sources_config)["injection_patterns"])
+    sources = _yaml(s.sources_config)
+    rail = InputRail(sources["injection_patterns"], int(sources["input_max_chars"]))
     budgets = _yaml(s.budgets_config)
     checker = ClaimChecker(http, s.kb_url, s.tools_url, _yaml(s.claim_prompt), s.agent_model)
 
@@ -71,7 +74,17 @@ def create_app(settings: Settings | None = None,
         yield
         await http.aclose()
 
-    app = make_app("critic", lifespan=lifespan)
+    async def alive(url: str) -> None:
+        (await http.get(f"{url.rstrip('/')}/health")).raise_for_status()
+
+    async def kb_ready() -> None:
+        await alive(s.kb_url)
+
+    async def tools_ready() -> None:
+        await alive(s.tools_url)
+
+    app = make_app("critic", ready_checks={"kb": kb_ready, "tools": tools_ready},
+                   lifespan=lifespan)
 
     @app.exception_handler(CheckerDown)
     async def down(_req: Request, exc: CheckerDown) -> JSONResponse:

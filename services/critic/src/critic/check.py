@@ -29,7 +29,12 @@ def one_line(text: str) -> str:
     return " ".join(str(text).split())
 
 
-def parse(raw: str, given: set[str]) -> dict[str, Any]:
+def data(text: str) -> str:
+    """One line, with < and > escaped, so text can't close or fake a delimiter (§1.6)."""
+    return one_line(text).replace("<", "&lt;").replace(">", "&gt;")
+
+
+def parse(raw: str) -> dict[str, Any]:
     """Raises ValueError (with a message safe to send back to the model) when unusable."""
     try:
         data = json.loads(raw)
@@ -75,15 +80,16 @@ class ClaimChecker:
         valid = [i for i in dict.fromkeys(claim["evidence_ids"]) if i in quotes]
         if not valid:  # nothing real to check against: no model call (CLAUDE.md §1.4)
             return self._result(claim["id"], "unsupported", "no evidence", [])
-        block = "\n".join(f"[{i}] {one_line(quotes[i])}" for i in valid)
+        block = "\n".join(f"[{i}] {data(quotes[i])}" for i in valid)
         msgs = [{"role": "system", "content": self.prompt["system"]},
                 {"role": "user",
-                 "content": f"CLAIM: {one_line(claim['text'])}\nEVIDENCE:\n{block}"}]
+                 "content": f"<claim>{data(claim['text'])}</claim>\n"
+                            f"EVIDENCE:\n<evidence>\n{block}\n</evidence>"}]
         given = set(valid)
         for _attempt in range(2):
             raw = await self._llm(msgs, run_id)
             try:
-                got = parse(raw, given)
+                got = parse(raw)
                 break
             except ValueError as exc:
                 msgs = [*msgs, {"role": "assistant", "content": raw[:2000]},
