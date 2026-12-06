@@ -2,7 +2,7 @@
 
 The scorer sees these in the FEATURES line of its prompt. Training rows and the M9 scorers
 must compute them the same way, so this is the one place they are defined.
-TODO(M9): move into `libs/` with prompt.py once the validators service exists.
+Shared by the M10t dataset builder and the M9 validators (they import it from here).
 
 Inputs are plain dicts so this has no dependency on the kb or the analyst service:
 - idea: {"title", "summary"}
@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import components as comp
+from scoring import components as comp
 
 # Small, explicit vocabularies: a keyword hit is a signal for the model, never a verdict.
 # A word matches whole (plus a plural s/es): "go" never matches "google", "tax" never
@@ -249,3 +249,4 @@ def compute(
             "profile_goal": profile.get("goal"),
         }
     raise ValueError(f"unknown dimension {dimension!r}")
+hits = _hits  # public name for the M9 risk flags
