@@ -24,6 +24,7 @@ published as a GitHub Release asset (G§6.2). The small run record `runs/<name>.
 | `label_with_ollama.py` | Draft labels with Qwen2.5 14B, checked in code, resume-safe |
 | `components.py` | Feasibility component step: model lists parts + sizes, code gives effort_hours and hours_margin (decision 0008) |
 | `review_cli.py` | Hand-check in the terminal; writes `checked_by` |
+| `check_sheet.py` | The same hand-check in a spreadsheet: `make` writes N rows with the anchors, evidence and draft; `read` turns the filled sheet into `checked-<login>.jsonl` with review_cli's rules |
 | `split.py` | Test set = the checked rows; their ideas and labelled-set ideas leave training |
 | `../../prompts/labeller@v1.yaml`, `components@v1.yaml` | The versioned labeller and component-step prompts |
 | `test_labelling.py` | Tests for the five files above: `python -m pytest jobs/finetune` |
