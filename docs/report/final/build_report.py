@@ -1,5 +1,7 @@
-"""Build the final report (D§6) as DOCX: Letter page, Times New Roman, 1.5 spacing, B/W, grid tables."""
+"""Build the final report (D§6) as DOCX: Letter, Times New Roman, 1.5 spacing, B/W, grid tables."""
+# ruff: noqa: E501  (report prose and table rows)
 from pathlib import Path
+
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -67,6 +69,7 @@ def shot(name, cap):
     f = SHOTS / name
     if f.exists():
         import io
+
         from PIL import Image
         buf = io.BytesIO()
         Image.open(f).convert("L").save(buf, "PNG")  # black and white report
