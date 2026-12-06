@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Title** | How feature PRs record their `docs/AI-USAGE.md` and `docs/failure-log.md` entries |
-| **Status** | DECIDED (Member 1, 2026-12-05); Member 2 to confirm in review |
+| **Status** | DECIDED (Member 1, 2026-12-05; Member 2 approved it in #38) |
 | **Context** | Every PR appended its entries to the end of the same two files, so after any merge into `dev` every other open PR conflicted. Fixing a conflict is a push, and the ruleset dismisses approvals on push (G§4.2, CLAUDE.md §1.2). On 2026-12-05, #35–#37 were approved but blocked, and #25, #26, #30 and #31 each lost an approval to a log-only conflict fix. |
 | **Options** | (1) Feature PRs leave both logs alone: entries go in the PR description under `## Log entries`, and one log-only PR adds them (at least daily, and before any release PR). (2) Resolve each conflict as it comes and ask for re-approval. (3) Turn off "dismiss stale approvals". |
 | **Decision** | (1). |

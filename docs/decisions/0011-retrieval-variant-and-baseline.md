@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Title** | Which M6 retrieval variant serves `/search`, and what the CI retrieval gate holds it to |
-| **Status** | DECIDED (Member 1, 2026-12-05), measured; Member 2 to confirm in review |
+| **Status** | DECIDED (Member 1, 2026-12-05), measured; Member 2 approved it in #39 |
 | **Context** | D§4 M6 needs ≥ 20 hand-written queries and a CI gate that fails if retrieval quality drops (G§8.1). `eval/retrieval/queries.yaml` has 20 queries (10 per member). The 263 relevant ids were judged by each query's author from plain-SQL keyword pools, never from `/search` (CLAUDE.md §1.14). The 20 queries cover 6 kinds: problem in plain words (5), product type (4), complaints (3), Product Hunt only (3), recent (2) and different words from the cards (3). |
 | **Options** | (1) `vector`: pgvector cosine over bge-small chunk embeddings. (2) `keyword`: Postgres full text, words OR-ed, `ts_rank_cd`. (3) `hybrid`: (1) and (2) fused by RRF (k = 60). (4) `hybrid_rerank`: (3), then the top 30 re-scored by the MiniLM cross-encoder. |
 | **Decision** | (4) serves `/search` and is the gated variant. Baseline in `eval/baselines/retrieval.json`. |

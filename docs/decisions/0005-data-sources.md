@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Title** | Which ≥ 3 public sources feed the knowledge base |
-| **Status** | ASSUMED (Member 1, 2026-12-02). Confirm with Member 2; Product Hunt depends on its developer token arriving. |
+| **Status** | DECIDED (Member 1, 2026-12-02; Member 2 approved #4; Product Hunt live since 2026-12-05, 1,045 cards) |
 | **Context** | D§4 M4 needs at least 3 sources; G§5 says official APIs first, no logins, no private data. The evidence gate needs ≥ 2 platforms per idea (D§5.2). |
 | **Options** | YC directory, Hacker News, GitHub, Product Hunt, Reddit. |
 | **Decision** | Hacker News (Algolia search API + Firebase item API), GitHub REST (repositories by topic, open `enhancement` issues), Product Hunt API v2 (GraphQL posts by topic). Reddit official API is the fallback third source. |
