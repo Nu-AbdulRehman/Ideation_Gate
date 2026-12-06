@@ -26,3 +26,8 @@ jobs/finetune/runs/*/
 .idea/
 .vscode/
 .DS_Store
+
+# Labelled and checked rows stay on the machine that made them (M10t); only the smoke rows are tracked.
+jobs/finetune/data/*
+!jobs/finetune/data/smoke.jsonl
+!jobs/finetune/data/smoke_raw.jsonl
