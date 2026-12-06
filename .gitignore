@@ -26,3 +26,10 @@ jobs/finetune/runs/*/
 .idea/
 .vscode/
 .DS_Store
+
+# M10t data: the labelled rows and the train split stay local; the hand-checked rows are the
+# G§6.1 test set and stay in git so that anyone can verify them, as do the smoke rows.
+jobs/finetune/data/*
+!jobs/finetune/data/smoke.jsonl
+!jobs/finetune/data/smoke_raw.jsonl
+!jobs/finetune/data/checked-*.jsonl
