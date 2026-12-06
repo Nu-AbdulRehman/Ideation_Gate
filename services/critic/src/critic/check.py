@@ -22,6 +22,14 @@ CHECKS = Counter("claim_checks_total", "Claim checks", ["verdict"])
 VERDICTS = ("supported", "partial", "unsupported")
 
 
+class RateLimited(RuntimeError):
+    """The hosted model stayed rate-limited after one bounded wait: the caller gets a 429."""
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__(f"rate limited, retry after {retry_after:.0f} s")
+        self.retry_after = retry_after
+
+
 class CheckerDown(RuntimeError):
     """kb or the model route is unreachable: the caller gets a 502 naming it."""
 
@@ -56,8 +64,10 @@ def parse(raw: str) -> dict[str, Any]:
 
 class ClaimChecker:
     def __init__(self, client: httpx.AsyncClient, kb_url: str, tools_url: str,
-                 prompt: dict[str, Any], model: str) -> None:
+                 prompt: dict[str, Any], model: str, rate_wait_max_s: float = 0.0) -> None:
         self.client = client
+        self.rate_wait_max_s = rate_wait_max_s
+        self.sleep = asyncio.sleep  # replaced in tests: no real waiting (G§7)
         self.kb, self.tools = kb_url.rstrip("/"), tools_url.rstrip("/")
         self.prompt, self.model = prompt, model
 
@@ -112,8 +122,15 @@ class ClaimChecker:
                          messages=[LLMMessage(**m) for m in msgs], max_tokens=400,
                          response_format={"type": "json_object"})
         try:
-            resp = await call(self.client, "POST", f"{self.tools}/llm",
-                              json=req.model_dump(mode="json"))
+            for attempt in (0, 1):  # a 429 is waited out once, bounded; never a loop (§1.10)
+                resp = await call(self.client, "POST", f"{self.tools}/llm",
+                                  json=req.model_dump(mode="json"))
+                if resp.status_code != 429:
+                    break
+                wait = float(resp.headers.get("Retry-After") or 1)
+                if attempt or wait > self.rate_wait_max_s:
+                    raise RateLimited(wait)
+                await self.sleep(wait)
             resp.raise_for_status()
             data = resp.json()
             content = data["content"]

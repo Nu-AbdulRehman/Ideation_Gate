@@ -195,3 +195,29 @@ def test_check_reports_what_its_model_calls_spent(client, fakes):
     assert r["usage"] == {"tokens": 4.0, "usd": 0.0}  # the fake answers 1 + 1 tokens per call
     nothing = check(client, [claim("c", ids=[FAKE])]).json()  # no valid id: no model call
     assert nothing["usage"] == {"tokens": 0.0, "usd": 0.0}
+
+
+def check_one(client):
+    return client.post("/check", json={"claims": [{"id": "c1", "text": "labs lose hours",
+                                                    "evidence_ids": [E1]}], "run_id": "r"})
+
+
+def test_a_rate_limited_model_is_waited_out_once_then_checked(client, fakes):
+    """#75: M5's 429 is not an outage. One bounded wait for its Retry-After, then the check."""
+    fakes.limited, fakes.answers = 1, [verdict("supported", [E1])]
+    r = check_one(client)
+    assert r.status_code == 200 and r.json()["results"][0]["supported"] is True
+    assert client.app.state.slept == [7.0]
+
+
+def test_a_second_429_is_a_429_naming_the_rate_limit_not_a_502(client, fakes):
+    fakes.limited = 2
+    r = check_one(client)
+    assert r.status_code == 429 and r.json()["error"] == "rate_limited"
+    assert r.headers["Retry-After"] == "7" and client.app.state.slept == [7.0]
+
+
+def test_a_wait_longer_than_the_cap_is_not_waited(client, fakes):
+    fakes.limited, fakes.retry_after = 1, "600"  # past critic.rate_wait_max_s
+    r = check_one(client)
+    assert r.status_code == 429 and client.app.state.slept == []

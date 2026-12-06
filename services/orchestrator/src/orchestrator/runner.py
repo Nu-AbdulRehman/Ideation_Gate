@@ -92,15 +92,20 @@ class Runner:
                       ) -> tuple[str, dict[str, Any]]:
         """Run `work` to its end and record the end state; never raises. Child runs (Discover's
         validations) call this directly and wait for it."""
-        state, result = "FAILED", {"error": "internal error"}
+        state, result = "FAILED", dict[str, Any](error="internal error")
         try:
             result = await work(ctx)
             state = "DONE"
         except RunStopped as stop:
             state, result = stop.state, {"error": stop.message}
         except UpstreamError as exc:
-            log.warning("run %s: %s did not answer", ctx.run_id, exc.name)
-            result = {"error": f"{exc.name} did not answer; try again", "dependency": exc.name}
+            if exc.rate_limited:  # #75: say what happened; the user can retry in a minute
+                log.warning("run %s: %s rate-limited by the hosted model", ctx.run_id, exc.name)
+                result = {"error": "the hosted model's rate limit was reached; try again in about"
+                          " a minute", "dependency": exc.name, "rate_limited": True}
+            else:
+                log.warning("run %s: %s did not answer", ctx.run_id, exc.name)
+                result = {"error": f"{exc.name} did not answer; try again", "dependency": exc.name}
         except Exception:
             log.exception("run %s crashed", ctx.run_id)
         try:

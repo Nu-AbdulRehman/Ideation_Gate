@@ -108,6 +108,7 @@ class Net:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, Any]] = []
         self.down: set[str] = set()
+        self.limited: set[str] = set()  # hosts that answer 429 (a hosted model's rate limit)
         self.search_items = [card(0, "hackernews"), card(1, "github"), card(2, "producthunt")]
         self.intake = {"problem": "booking is slow", "customer": "lab managers"}
         self.intake_raw: list[str] = []
@@ -145,6 +146,8 @@ class Net:
         self.calls.append((host, path, body))
         if host in self.down:
             return httpx.Response(503, json={})
+        if host in self.limited:
+            return httpx.Response(429, headers={"Retry-After": "7"}, json={"error": "rate_limited"})
         if host == "tools":
             raw = self.intake_raw.pop(0) if self.intake_raw else json.dumps(self.intake)
             return httpx.Response(200, json={"model": "m", "content": raw, "tokens_in": 10,

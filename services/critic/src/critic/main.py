@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from common.app import make_app
 from critic.budget import decide
-from critic.check import USAGE, CheckerDown, ClaimChecker
+from critic.check import USAGE, CheckerDown, ClaimChecker, RateLimited
 from critic.config import Settings, load_settings
 from critic.rail import InputRail
 
@@ -67,7 +67,8 @@ def create_app(settings: Settings | None = None,
     sources = _yaml(s.sources_config)
     rail = InputRail(sources["injection_patterns"], int(sources["input_max_chars"]))
     budgets = _yaml(s.budgets_config)
-    checker = ClaimChecker(http, s.kb_url, s.tools_url, _yaml(s.claim_prompt), s.agent_model)
+    checker = ClaimChecker(http, s.kb_url, s.tools_url, _yaml(s.claim_prompt), s.agent_model,
+                           float(budgets["critic"]["rate_wait_max_s"]))
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -85,6 +86,15 @@ def create_app(settings: Settings | None = None,
 
     app = make_app("critic", ready_checks={"kb": kb_ready, "tools": tools_ready},
                    lifespan=lifespan)
+
+    app.state.checker = checker
+
+    @app.exception_handler(RateLimited)
+    async def limited(_req: Request, exc: RateLimited) -> JSONResponse:
+        return JSONResponse(status_code=429, headers={"Retry-After": str(round(exc.retry_after))},
+                            content={"error": "rate_limited", "dependency": "model",
+                                     "message": "the hosted model's rate limit was reached",
+                                     "retry_after": round(exc.retry_after)})
 
     @app.exception_handler(CheckerDown)
     async def down(_req: Request, exc: CheckerDown) -> JSONResponse:

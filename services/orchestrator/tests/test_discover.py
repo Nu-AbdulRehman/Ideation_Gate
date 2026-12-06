@@ -182,3 +182,13 @@ async def test_a_critic_that_answers_for_the_wrong_number_of_claims_fails_naming
     net.attacks = {"Alpha": two}  # the fake critic answers for one claim only
     run = await start(api, store)
     assert run["state"] == "FAILED" and run["result"]["dependency"] == "critic"
+
+
+async def test_a_rate_limited_critic_ends_discover_with_a_clear_message_not_an_outage(
+        api, net, store):
+    """#75: the critic's 429 (still rate-limited after its one wait) is said as such."""
+    net.attacks = {"Alpha": [{**HIGH, "evidence_ids": ["card_aaaaaaaa#c0"]}]}
+    net.limited.add("critic")
+    run = await start(api, store)
+    assert run["state"] == "FAILED" and run["result"]["rate_limited"] is True
+    assert "rate limit" in run["result"]["error"] and "did not answer" not in run["result"]["error"]

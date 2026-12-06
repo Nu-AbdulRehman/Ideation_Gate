@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -28,6 +28,8 @@ class Settings:
     copy_without_customer: float = 0.92  # the copy line when the product has no customer
     fallback_model: str | None = None  # second hosted model when the first gives no usable answer
     max_objections: int = 3
+    prompts: dict[str, str] = field(default_factory=lambda: {
+        "ideator": "ideator@v2", "gap_analyst": "gap_analyst@v1", "skeptic": "skeptic@v1"})
 
 
 def _roles(path: Path) -> tuple[str, str]:
@@ -56,4 +58,5 @@ def load_settings() -> Settings:
         effort_slack=float(tun["effort_slack"]),
         copy_without_customer=float(tun["copy_without_customer"]),
         max_objections=int(tun["max_objections"]),
+        prompts={str(k): str(v) for k, v in tun["prompts"].items()},
     )

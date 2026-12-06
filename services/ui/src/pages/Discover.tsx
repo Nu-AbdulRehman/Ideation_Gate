@@ -12,9 +12,13 @@ const rankedIdeas = (result: unknown): Ranked[] => {
   return Array.isArray(list) ? (list as Ranked[]) : [];
 };
 
+// M3 validates at most `discover.max_validate` survivors (config/budgets.yaml), so asking for more
+// can't return more (#81).
+export const MAX_IDEAS = 3;
+
 export function Discover() {
   const [niche, setNiche] = useState("");
-  const [count, setCount] = useState(5);
+  const [count, setCount] = useState(MAX_IDEAS);
   const [runId, setRunId] = useState<string | null>(null);
   const [ideas, setIdeas] = useState<Ranked[] | null>(null);
   const [error, setError] = useState("");
@@ -39,9 +43,9 @@ export function Discover() {
       <form className="panel narrow" onSubmit={start}>
         <h1>Discover ideas</h1>
         <label>Niche (optional) <input value={niche} maxLength={200} onChange={(e) => setNiche(e.target.value)} /></label>
-        <label>How many
-          <input type="number" min={1} max={10} value={count}
-                 onChange={(e) => setCount(Math.min(10, Math.max(1, e.target.valueAsNumber || 1)))} />
+        <label>How many (up to {MAX_IDEAS})
+          <input type="number" min={1} max={MAX_IDEAS} value={count}
+                 onChange={(e) => setCount(Math.min(MAX_IDEAS, Math.max(1, e.target.valueAsNumber || 1)))} />
         </label>
         {error && <p role="alert" className="error">{error}</p>}
         <button>Start</button>

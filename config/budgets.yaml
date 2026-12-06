@@ -1,7 +1,7 @@
 # Per-run budgets (G§7, CLAUDE.md §1.10). Enforced in M3 (steps, tokens, cost) and M5
 # (pages, LLM calls). Starting values, ASSUMED until measured on real runs; changing them
 # needs a note in docs/decisions/.
-version: b1
+version: b2
 
 per_run:
   max_steps: 80
@@ -18,3 +18,10 @@ approval_over_pages: 20
 discover:
   max_rounds: 3        # ideate -> gaps -> skeptic -> critic -> prune, at most this many times
   max_validate: 3      # survivors validated and ranked, whatever the user asked for
+
+# The critic waits once for M5's Retry-After when the hosted model is rate-limited, at most this
+# long, then answers 429 instead of 502 (#75, decision 0016). Worst case inside M3's 60 s llm
+# timeout (config/orchestrator.yaml): M5 queues up to 15 s before its 429, then this wait, then
+# one more call that M5 queues up to 15 s again: 15 + 10 + 15 + model time stays under 60.
+critic:
+  rate_wait_max_s: 10
