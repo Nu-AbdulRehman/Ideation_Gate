@@ -10,8 +10,10 @@ export function App() {
   const nav = useNavigate();
   return (
     <>
-      <nav className="row">
-        <strong>Idea Gate</strong>
+      <a className="skip-link" href="#main">Skip to main content</a>
+      <header className="site-header">
+      <nav className="row" aria-label="Main">
+        <strong className="brand">Idea Gate</strong>
         <NavLink to="/discover">Discover</NavLink>
         <NavLink to="/validate">Validate</NavLink>
         <NavLink to="/history">History</NavLink>
@@ -22,7 +24,8 @@ export function App() {
         <NavLink to="/register">Register</NavLink>
         <button className="link" onClick={() => api.logout().finally(() => nav("/login"))}>Log out</button>
       </nav>
-      <main>
+      </header>
+      <main id="main" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<Auth mode="login" />} />
           <Route path="/login" element={<Auth mode="login" />} />
