@@ -22,6 +22,10 @@ resources:
   - services/ui.yaml
   - services/verdict.yaml
   - services/critic.yaml
+  - services/scorer.yaml
+  - services/validators.yaml
+  - services/orchestrator.yaml
+  - services/agents.yaml
   - jobs/cronjobs.yaml
   - netpol/egress.yaml
   - netpol/ingress.yaml
@@ -32,6 +36,9 @@ configMapGenerator:
       - ../../config/models.yaml
       - ../../config/budgets.yaml
       - ../../config/analyst.yaml
+      - ../../config/effort.yaml
+      - ../../config/agents.yaml
+      - ../../config/orchestrator.yaml
   - name: verdict-config            # M11 rules: gates, weights, thresholds (CLAUDE.md §1.3)
     files: [../../config/verdict.yaml]
   - name: postgres-init
@@ -46,9 +53,19 @@ configMapGenerator:
       - ORCHESTRATOR_URL=http://orchestrator:8000
       - CRITIC_URL=http://critic:8000
       - VERDICT_URL=http://verdict:8000
+      - SCORER_URL=http://scorer:8000
+      - VALIDATORS_URL=http://validators:8000
+      - AGENTS_URL=http://agents:8000
+      - SCOUTS_URL=http://scouts:8000
+      - OLLAMA_URL=http://ollama:11434
       - SOURCES_CONFIG=/etc/ideagate/sources.yaml
       - MODELS_CONFIG=/etc/ideagate/models.yaml
       - BUDGETS_CONFIG=/etc/ideagate/budgets.yaml
+      - ANALYST_CONFIG=/etc/ideagate/analyst.yaml
+      - EFFORT_CONFIG=/etc/ideagate/effort.yaml
+      - AGENTS_CONFIG=/etc/ideagate/agents.yaml
+      - ORCHESTRATOR_CONFIG=/etc/ideagate/orchestrator.yaml
+      - VERDICT_CONFIG_PATH=/etc/verdict/verdict.yaml
       - LOG_LEVEL=INFO
       # gateway (M1/M2): versions in every verdict cache key (CLAUDE.md §1.11)
       - RUBRIC_SET_VERSION=r1

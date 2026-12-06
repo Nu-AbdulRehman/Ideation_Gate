@@ -64,6 +64,29 @@ The `critic:a6f983b` image (the #44 merge) was deployed alone, and the readings 
 
 `/check` spends its time waiting on M5 and Groq, so its CPU stays near idle. Each call reported `usage` of 613–1,125 tokens, about $0.0002–0.0004.
 
+## Measurement 5 — 2026-12-06, scorer (M10), validators (M9), orchestrator (M3), agents (M8) in k3d
+
+All 14 images were built at the `dev` merge `9c770f6` and deployed with the dev overlay. Load: `scripts/e2e_check.py` twice (Validate, Challenge, Discover with 1 fintech idea) through the Ingress, while `scripts/measure_resources.sh 36 10` sampled `kubectl top`. No Ollama was reachable, so every scorer call fell back to Groq `gpt-oss-120b` through M5. For this run only, the scorer's readiness probe was pointed at `/health` on the live cluster (not committed; see issue #65).
+
+| container | peak CPU | peak memory | set request | set limit |
+|---|---|---|---|---|
+| scorer | 6m | 45Mi | 50m / 64Mi | 500m / 192Mi |
+| validators | 10m | 45Mi | 50m / 64Mi | 500m / 192Mi |
+| orchestrator | 14m | 60Mi | 50m / 64Mi | 500m / 192Mi |
+| agents | 7m | 45Mi | 50m / 64Mi | 500m / 192Mi |
+
+All four wait on HTTP (M5, Groq, other services), so their profile is the critic's (measurement 4), and they use the critic's values. The scorer pod does not hold the model: Ollama runs outside the pod, so a local-model run does not change these numbers.
+
+Groq tokens per run, from the M13 traces (decision 0013):
+
+| run | LLM calls | tokens | cost |
+|---|---|---|---|
+| Validate (intake + scorer fallback, 3 of 10 calls succeeded) | 4 | 5,757 | $0.0022 |
+| Challenge | 2 | 3,497 | $0.0013 |
+| Discover, 1 idea, 1 round | 13 | 15,413 | $0.0058 |
+
+With the scorer on the fallback, one Validate sends its dimension calls together and passes the free tier's 8k tokens/min. M5 `/llm` answered 429 and 502, 4 of 6 dimensions abstained, and the verdict was INSUFFICIENT_EVIDENCE, as §1.5 requires. A full Validate needs the local scorer; on the fallback it needs about 11k tokens. Discover fits about 13 runs in the 200k tokens/day.
+
 ## To do before the report
 
 Re-run on the dev cluster with the snapshot loaded and a few real Validate runs, then update
